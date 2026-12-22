@@ -1,10 +1,11 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildFeedUrl, parseRssFeed, validateRecommendedFeedUrl } from './feed.js'
+import { addRadarTorrent } from './radar-transmission.js'
 import { handleRelayApi } from './relay.js'
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -15,6 +16,7 @@ const PORT = Number(process.env.PORT || 8788)
 const UPSTREAM_TIMEOUT_MS = 15_000
 const MAX_FEED_BYTES = 2 * 1024 * 1024
 const CACHE_TTL_MS = 60_000
+const RADAR_CSRF_TOKEN = randomBytes(24).toString('base64url')
 
 const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
@@ -93,9 +95,13 @@ async function fetchXml(url) {
   }
 }
 
+function itemId(item) {
+  return createHash('sha256').update(item.sourceKey).digest('hex').slice(0, 20)
+}
+
 function publicItem(item) {
   return {
-    id: createHash('sha256').update(item.sourceKey).digest('hex').slice(0, 20),
+    id: itemId(item),
     title: item.title,
     size: item.size,
     category: item.category,
@@ -115,16 +121,56 @@ async function getFeed(query) {
   const upstreamUrl = buildFeedUrl(recommendedFeedUrl, query)
   const xml = await fetchXml(upstreamUrl)
   const feed = parseRssFeed(xml)
+  const sources = new Map()
+  const items = feed.items.map((item) => {
+    const publicRelease = publicItem(item)
+    sources.set(publicRelease.id, { sourceUrl: item.sourceUrl, title: item.title })
+    return publicRelease
+  })
   const payload = {
     mode: query ? 'search' : 'recommended',
     query,
     fetchedAt: new Date().toISOString(),
     lastBuildDate: feed.lastBuildDate,
-    items: feed.items.map(publicItem),
+    items,
   }
   if (cache.size >= 100 && !cache.has(key)) cache.delete(cache.keys().next().value)
-  cache.set(key, { cachedAt: Date.now(), payload })
+  cache.set(key, { cachedAt: Date.now(), payload, sources })
   return payload
+}
+
+function findCachedSource(id) {
+  for (const entry of cache.values()) {
+    const source = entry.sources?.get(id)
+    if (source) return source
+  }
+  return null
+}
+
+async function readJsonBody(request) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of request) {
+    size += chunk.length
+    if (size > 16 * 1024) throw Object.assign(new Error('Request body is too large.'), { statusCode: 413 })
+    chunks.push(chunk)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+  } catch {
+    throw Object.assign(new Error('Request body must be valid JSON.'), { statusCode: 400 })
+  }
+}
+
+function verifyRadarMutation(request) {
+  if (request.headers['x-csrf-token'] !== RADAR_CSRF_TOKEN) {
+    throw Object.assign(new Error('Refresh Radar and try again.'), { statusCode: 403 })
+  }
+
+  const origin = request.headers.origin
+  if (origin && new URL(origin).host !== request.headers.host) {
+    throw Object.assign(new Error('Cross-origin requests are not allowed.'), { statusCode: 403 })
+  }
 }
 
 async function serveStatic(request, response, pathname) {
@@ -184,7 +230,7 @@ async function handleRequest(request, response) {
 
     if (request.method === 'GET' && url.pathname === '/api/status') {
       await readConfiguredFeedUrl()
-      sendJson(response, 200, { status: 'ok', app: 'Reel Universe', version: '2.0.2', feedConfigured: true })
+      sendJson(response, 200, { status: 'ok', app: 'Reel Universe', version: '2.1.0', feedConfigured: true })
       return
     }
 
@@ -194,7 +240,25 @@ async function handleRequest(request, response) {
         sendJson(response, 400, { error: 'Search terms must be 120 characters or fewer.' })
         return
       }
-      sendJson(response, 200, await getFeed(query))
+      sendJson(response, 200, { ...await getFeed(query), csrfToken: RADAR_CSRF_TOKEN })
+      return
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/radar/transmission') {
+      verifyRadarMutation(request)
+      const body = await readJsonBody(request)
+      if (typeof body.itemId !== 'string' || !/^[a-f0-9]{20}$/.test(body.itemId)) {
+        sendJson(response, 400, { error: 'A valid Radar release is required.' })
+        return
+      }
+
+      const source = findCachedSource(body.itemId)
+      if (!source) {
+        sendJson(response, 404, { error: 'This release expired from Radar. Refresh the feed and try again.' })
+        return
+      }
+
+      sendJson(response, 200, await addRadarTorrent(source))
       return
     }
 
@@ -205,11 +269,12 @@ async function handleRequest(request, response) {
 
     sendJson(response, 404, { error: 'Not found.' })
   } catch (error) {
-    console.error(`[${new Date().toISOString()}] ${request.method} ${url.pathname}: ${error.message}`)
+    const statusCode = error.statusCode || 502
+    if (statusCode >= 500) console.error(`[${new Date().toISOString()}] ${request.method} ${url.pathname}: ${error.message}`)
     const message = error.code === 'ENOENT'
       ? 'The private feed configuration is missing on the Pi.'
       : error.message || 'Reel Universe hit an unexpected error.'
-    sendJson(response, 502, { error: message })
+    sendJson(response, statusCode, { error: message })
   }
 }
 

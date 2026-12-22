@@ -16,6 +16,9 @@ const error = ref('')
 const fetchedAt = ref('')
 const lastBuildDate = ref('')
 const clock = ref(new Date())
+const csrfToken = ref('')
+const addingToTransmission = ref(false)
+const handoffState = ref(null)
 
 let requestController
 let refreshTimer
@@ -73,6 +76,7 @@ async function loadFeed({ query = activeQuery.value, silent = false } = {}) {
     fetchedAt.value = payload.fetchedAt || new Date().toISOString()
     lastBuildDate.value = payload.lastBuildDate || ''
     activeQuery.value = payload.query || ''
+    csrfToken.value = payload.csrfToken || ''
   } catch (loadError) {
     if (loadError.name !== 'AbortError') {
       error.value = loadError.message || 'Reel Radar could not load the feed.'
@@ -113,7 +117,7 @@ async function focusFeedStart() {
 
 async function focusLandingStart() {
   await nextTick()
-  const initialTarget = visibleElement('[data-nav="search-button"]') || visibleElement('.release-card:not(.skeleton-card)')
+  const initialTarget = visibleElement('[data-view-nav="radar"]') || visibleElement('[data-nav="search-button"]')
   initialTarget?.focus({ preventScroll: true })
   window.scrollTo(0, 0)
   window.requestAnimationFrame(() => window.scrollTo(0, 0))
@@ -124,6 +128,7 @@ function retry() {
 }
 
 function openDetails(item) {
+  handoffState.value = null
   selectedItem.value = item
   nextTick(() => document.querySelector('.detail-close')?.focus())
 }
@@ -138,6 +143,37 @@ const selectedItemId = ref('')
 function rememberAndOpen(item) {
   selectedItemId.value = item.id
   openDetails(item)
+}
+
+async function addToTransmission() {
+  if (!selectedItem.value || addingToTransmission.value) return
+  addingToTransmission.value = true
+  handoffState.value = null
+
+  try {
+    const response = await fetch('/api/radar/transmission', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken.value,
+      },
+      body: JSON.stringify({ itemId: selectedItem.value.id }),
+    })
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(payload.error || 'Transmission could not add this release.')
+
+    handoffState.value = payload.status === 'duplicate'
+      ? { tone: 'duplicate', message: 'This release is already in Transmission.' }
+      : { tone: 'success', message: 'Added to Transmission and started downloading.' }
+    nextTick(() => document.querySelector('.detail-close')?.focus())
+  } catch (handoffError) {
+    handoffState.value = {
+      tone: 'error',
+      message: handoffError.message || 'Transmission could not add this release.',
+    }
+  } finally {
+    addingToTransmission.value = false
+  }
 }
 
 function onVisibilityChange() {
@@ -176,7 +212,12 @@ function cardColumns() {
 
 function moveFocus(direction) {
   if (selectedItem.value) {
-    focusElement(visibleElement('.detail-close'))
+    const current = document.activeElement
+    const closeButton = visibleElement('.detail-close')
+    const handoffButton = visibleElement('.transmission-button:not(:disabled)')
+    if (current === closeButton && (direction === 'down' || direction === 'left')) focusElement(handoffButton)
+    else if (current === handoffButton && (direction === 'up' || direction === 'right')) focusElement(closeButton)
+    else focusElement(closeButton || handoffButton)
     return
   }
 
@@ -460,9 +501,24 @@ onBeforeUnmount(() => {
             <div><span>LEECHERS</span><strong>{{ selectedItem.leechers }}</strong></div>
             <div><span>ADDED</span><strong>{{ selectedItem.publishedLabel }}</strong></div>
           </div>
-          <div class="v2-note">
-            <span>V2</span>
-            <p>Direct Transmission handoff will land here next.</p>
+          <div class="transmission-handoff" :class="handoffState?.tone" aria-live="polite">
+            <div class="handoff-copy">
+              <span class="handoff-icon" aria-hidden="true">↓</span>
+              <div>
+                <strong>{{ handoffState ? 'Transmission' : 'Ready to download' }}</strong>
+                <p>{{ handoffState?.message || 'Add this release to Transmission on the Pi.' }}</p>
+              </div>
+            </div>
+            <button
+              class="transmission-button"
+              data-focusable
+              type="button"
+              :disabled="addingToTransmission || ['success', 'duplicate'].includes(handoffState?.tone)"
+              @click="addToTransmission"
+            >
+              {{ addingToTransmission ? 'Adding…' : handoffState?.tone === 'success' ? 'Added' : handoffState?.tone === 'duplicate' ? 'Already added' : 'Add to Transmission' }}
+              <span aria-hidden="true">↗</span>
+            </button>
           </div>
         </div>
       </section>

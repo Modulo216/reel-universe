@@ -90,7 +90,7 @@ async function plexRequest(pathname, query = {}) {
       Accept: 'application/json',
       'X-Plex-Token': token,
       'X-Plex-Product': 'Reel Relay',
-      'X-Plex-Version': '2.0.2',
+      'X-Plex-Version': '2.1.0',
       'X-Plex-Client-Identifier': 'reel-relay-htpcpi',
     },
     signal: AbortSignal.timeout(7000),
