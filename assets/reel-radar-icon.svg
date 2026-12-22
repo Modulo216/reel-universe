@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="70%">
+      <stop offset="0" stop-color="#173b34"/>
+      <stop offset="1" stop-color="#071211"/>
+    </radialGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#71f6bd" stop-opacity=".72"/>
+      <stop offset="1" stop-color="#71f6bd" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="glow" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="10" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="400" height="400" rx="88" fill="url(#bg)"/>
+  <circle cx="200" cy="200" r="138" fill="none" stroke="#71f6bd" stroke-opacity=".18" stroke-width="5"/>
+  <circle cx="200" cy="200" r="92" fill="none" stroke="#71f6bd" stroke-opacity=".28" stroke-width="5"/>
+  <circle cx="200" cy="200" r="42" fill="none" stroke="#71f6bd" stroke-opacity=".38" stroke-width="5"/>
+  <path d="M200 200 317 84A164 164 0 0 1 358 200Z" fill="url(#beam)"/>
+  <path d="M62 200h276M200 62v276" stroke="#71f6bd" stroke-opacity=".13" stroke-width="4"/>
+  <circle cx="274" cy="133" r="12" fill="#71f6bd" filter="url(#glow)"/>
+  <circle cx="200" cy="200" r="9" fill="#d7ffef"/>
+  <path d="m138 276 34-39 26 25 51-64 18 17-67 84-27-27-18 21z" fill="#71f6bd" opacity=".95"/>
+</svg>

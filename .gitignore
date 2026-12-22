@@ -1,0 +1,7 @@
+node_modules/
+dist/
+run/
+*.ipk
+.DS_Store
+config/*
+!config/.gitkeep

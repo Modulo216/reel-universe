@@ -1,0 +1,21 @@
+{
+  "name": "reel-radar",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "test": "node --test",
+    "check": "node --check server/index.js && node --check server/feed.js && node --test && vite build"
+  },
+  "dependencies": {
+    "fast-xml-parser": "5.12.1",
+    "vue": "3.5.47"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "6.1.1",
+    "vite": "8.4.4"
+  }
+}

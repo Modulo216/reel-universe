@@ -1,0 +1,213 @@
+import { createHash } from 'node:crypto'
+import { readFile, stat } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { homedir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { buildFeedUrl, parseRssFeed, validateRecommendedFeedUrl } from './feed.js'
+
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const DIST_DIR = path.join(PROJECT_ROOT, 'dist')
+const CONFIG_PATH = process.env.FEED_CONFIG_PATH || path.join(PROJECT_ROOT, 'config', 'iptorrents-feed-url')
+const HOST = process.env.HOST || '0.0.0.0'
+const PORT = Number(process.env.PORT || 8788)
+const UPSTREAM_TIMEOUT_MS = 15_000
+const MAX_FEED_BYTES = 2 * 1024 * 1024
+const CACHE_TTL_MS = 60_000
+
+const MIME_TYPES = {
+  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.ico': 'image/x-icon',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+}
+
+const cache = new Map()
+
+function setSecurityHeaders(response) {
+  response.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+  response.setHeader('Referrer-Policy', 'no-referrer')
+  response.setHeader('X-Content-Type-Options', 'nosniff')
+  response.setHeader('X-Frame-Options', 'DENY')
+  response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+}
+
+function sendJson(response, statusCode, payload) {
+  setSecurityHeaders(response)
+  response.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  })
+  response.end(JSON.stringify(payload))
+}
+
+function normalizedAddress(address = '') {
+  return address.replace(/^::ffff:/, '')
+}
+
+function isPrivateClient(address = '') {
+  const value = normalizedAddress(address)
+  if (value === '::1' || value === '127.0.0.1') return true
+  if (/^10\./.test(value) || /^192\.168\./.test(value)) return true
+  const match = value.match(/^172\.(\d+)\./)
+  return Boolean(match && Number(match[1]) >= 16 && Number(match[1]) <= 31)
+}
+
+async function readConfiguredFeedUrl() {
+  const value = await readFile(CONFIG_PATH, 'utf8')
+  return validateRecommendedFeedUrl(value)
+}
+
+async function fetchXml(url) {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS)
+
+  try {
+    const response = await fetch(url, {
+      headers: {
+        Accept: 'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8',
+        'Accept-Encoding': 'gzip, deflate, br',
+        'User-Agent': 'ReelRadar/0.1 (private LAN feed reader)',
+      },
+      redirect: 'error',
+      signal: controller.signal,
+    })
+    if (!response.ok) throw new Error(`The feed service returned HTTP ${response.status}.`)
+
+    const contentType = response.headers.get('content-type') || ''
+    if (!contentType.includes('xml')) throw new Error('The feed service returned an unexpected response.')
+
+    const buffer = Buffer.from(await response.arrayBuffer())
+    if (buffer.length > MAX_FEED_BYTES) throw new Error('The feed response was unexpectedly large.')
+    return buffer.toString('utf8')
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error('The feed service timed out.')
+    throw error
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+function publicItem(item) {
+  return {
+    id: createHash('sha256').update(item.sourceKey).digest('hex').slice(0, 20),
+    title: item.title,
+    size: item.size,
+    category: item.category,
+    seeders: item.seeders,
+    leechers: item.leechers,
+    publishedAt: item.publishedAt,
+    publishedLabel: item.publishedLabel,
+  }
+}
+
+async function getFeed(query) {
+  const key = query || '__recommended__'
+  const cached = cache.get(key)
+  if (cached && Date.now() - cached.cachedAt < CACHE_TTL_MS) return cached.payload
+
+  const recommendedFeedUrl = await readConfiguredFeedUrl()
+  const upstreamUrl = buildFeedUrl(recommendedFeedUrl, query)
+  const xml = await fetchXml(upstreamUrl)
+  const feed = parseRssFeed(xml)
+  const payload = {
+    mode: query ? 'search' : 'recommended',
+    query,
+    fetchedAt: new Date().toISOString(),
+    lastBuildDate: feed.lastBuildDate,
+    items: feed.items.map(publicItem),
+  }
+  if (cache.size >= 100 && !cache.has(key)) cache.delete(cache.keys().next().value)
+  cache.set(key, { cachedAt: Date.now(), payload })
+  return payload
+}
+
+async function serveStatic(request, response, pathname) {
+  let decodedPath
+  try {
+    decodedPath = decodeURIComponent(pathname)
+  } catch {
+    response.writeHead(400)
+    response.end('Bad request')
+    return
+  }
+
+  const relativePath = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '')
+  let filePath = path.resolve(DIST_DIR, relativePath)
+  if (!filePath.startsWith(`${DIST_DIR}${path.sep}`) && filePath !== path.join(DIST_DIR, 'index.html')) {
+    response.writeHead(403)
+    response.end('Forbidden')
+    return
+  }
+
+  try {
+    const info = await stat(filePath)
+    if (!info.isFile()) throw new Error('Not a file')
+  } catch {
+    filePath = path.join(DIST_DIR, 'index.html')
+  }
+
+  try {
+    const body = await readFile(filePath)
+    setSecurityHeaders(response)
+    response.writeHead(200, {
+      'Content-Type': MIME_TYPES[path.extname(filePath)] || 'application/octet-stream',
+      'Cache-Control': path.basename(filePath) === 'index.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
+    })
+    if (request.method === 'HEAD') response.end()
+    else response.end(body)
+  } catch {
+    response.writeHead(404)
+    response.end('Not found')
+  }
+}
+
+async function handleRequest(request, response) {
+  if (!isPrivateClient(request.socket.remoteAddress)) {
+    sendJson(response, 403, { error: 'Reel Radar is available only on the local network.' })
+    return
+  }
+
+  const url = new URL(request.url, 'http://reel-radar.local')
+
+  try {
+    if (request.method === 'GET' && url.pathname === '/api/status') {
+      await readConfiguredFeedUrl()
+      sendJson(response, 200, { status: 'ok', app: 'Reel Radar', version: '1.0.0', feedConfigured: true })
+      return
+    }
+
+    if (request.method === 'GET' && url.pathname === '/api/feed') {
+      const query = (url.searchParams.get('q') || '').trim()
+      if (query.length > 120) {
+        sendJson(response, 400, { error: 'Search terms must be 120 characters or fewer.' })
+        return
+      }
+      sendJson(response, 200, await getFeed(query))
+      return
+    }
+
+    if ((request.method === 'GET' || request.method === 'HEAD') && !url.pathname.startsWith('/api/')) {
+      await serveStatic(request, response, url.pathname)
+      return
+    }
+
+    sendJson(response, 404, { error: 'Not found.' })
+  } catch (error) {
+    console.error(`[${new Date().toISOString()}] ${request.method} ${url.pathname}: ${error.message}`)
+    const message = error.code === 'ENOENT'
+      ? 'The private feed configuration is missing on the Pi.'
+      : error.message || 'Reel Radar hit an unexpected error.'
+    sendJson(response, 502, { error: message })
+  }
+}
+
+const server = createServer(handleRequest)
+server.listen(PORT, HOST, () => {
+  console.log(`Reel Radar listening on http://${HOST}:${PORT}`)
+  console.log(`Feed credentials loaded from ${CONFIG_PATH.replace(homedir(), '~')}`)
+})
