@@ -184,7 +184,7 @@ async function handleRequest(request, response) {
 
     if (request.method === 'GET' && url.pathname === '/api/status') {
       await readConfiguredFeedUrl()
-      sendJson(response, 200, { status: 'ok', app: 'Reel Universe', version: '2.0.0', feedConfigured: true })
+      sendJson(response, 200, { status: 'ok', app: 'Reel Universe', version: '2.0.2', feedConfigured: true })
       return
     }
 

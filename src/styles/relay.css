@@ -113,7 +113,7 @@ button:disabled {
 
 .topbar,
 main {
-  width: min(1680px, calc(100% - 80px));
+  width: calc(100% - 128px);
   margin-inline: auto;
 }
 
@@ -135,6 +135,7 @@ main {
 }
 
 .brand-mark {
+  position: relative;
   display: grid;
   width: 42px;
   height: 42px;
@@ -143,6 +144,35 @@ main {
   border-radius: 14px;
   background: linear-gradient(145deg, rgba(98, 231, 255, 0.18), rgba(167, 128, 255, 0.14));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 10px 28px rgba(51, 176, 229, 0.12);
+}
+
+.relay-mark::before,
+.relay-mark::after {
+  position: absolute;
+  inset: 4px;
+  border: 1px solid rgba(98, 231, 255, 0.55);
+  border-radius: 50%;
+  content: '';
+  pointer-events: none;
+  animation: relay-signal 2.8s ease-out infinite;
+}
+
+.relay-mark::after {
+  animation-delay: 1.4s;
+}
+
+.relay-mark svg {
+  animation: relay-launch 2.8s ease-in-out infinite;
+}
+
+@keyframes relay-signal {
+  0% { transform: scale(0.45); opacity: 0.9; }
+  75%, 100% { transform: scale(1.65); opacity: 0; }
+}
+
+@keyframes relay-launch {
+  0%, 100% { transform: translateX(-1px); }
+  50% { transform: translateX(3px); }
 }
 
 .brand-mark svg {
@@ -174,6 +204,21 @@ main {
   display: flex;
   justify-self: end;
   gap: 9px;
+}
+
+.relay-topbar-status {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: 22px;
+}
+
+.relay-topbar-status time {
+  min-width: 92px;
+  color: #d9e5ee;
+  font-size: 21px;
+  font-weight: 650;
+  text-align: right;
 }
 
 .system-pill {
@@ -214,6 +259,27 @@ main {
   justify-content: space-between;
   gap: 32px;
   padding: 38px 0 28px;
+}
+
+.relay-overview {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 32px;
+  padding: 30px 0 20px;
+}
+
+.relay-overview .section-kicker {
+  margin-bottom: 8px;
+}
+
+.relay-overview h1 {
+  margin: 0;
+  color: #eef6ff;
+  font-size: clamp(38px, 3.4vw, 52px);
+  font-weight: 780;
+  letter-spacing: -0.045em;
+  line-height: 1;
 }
 
 .eyebrow,
@@ -314,7 +380,7 @@ main {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 12px;
-  margin-bottom: 36px;
+  margin-bottom: 26px;
 }
 
 .stat-card {
@@ -605,7 +671,7 @@ main {
 }
 
 .file-count {
-  color: #62788e;
+  color: #8da3b5;
 }
 
 .torrent-title-wrap h3 {
@@ -620,7 +686,7 @@ main {
 
 .torrent-title-wrap > p {
   margin: 7px 0 0;
-  color: var(--muted);
+  color: #a9bdcc;
   font-size: 15px;
   font-weight: 600;
 }
@@ -635,7 +701,7 @@ main {
   align-items: center;
   flex-wrap: wrap;
   margin-top: 5px;
-  color: #7590a7;
+  color: #9fb7c9;
   font-size: 14px;
 }
 
@@ -775,7 +841,7 @@ main {
 
 .file-copy strong {
   overflow: hidden;
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 720;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -784,8 +850,8 @@ main {
 .file-copy small {
   margin-top: 4px;
   overflow: hidden;
-  color: #63798e;
-  font-size: 10px;
+  color: #8ca3b7;
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -797,13 +863,13 @@ main {
 
 .file-meta strong {
   color: var(--muted-bright);
-  font-size: 11px;
+  font-size: 15px;
 }
 
 .file-meta small {
   margin-top: 4px;
   color: var(--cyan);
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -821,7 +887,7 @@ main {
   padding: 18px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 15px;
   text-align: center;
 }
 
@@ -903,13 +969,13 @@ main {
 }
 
 .footer-message strong {
-  font-size: 11px;
+  font-size: 15px;
 }
 
 .footer-message small {
   margin-top: 3px;
-  color: #64798d;
-  font-size: 9px;
+  color: #8ca3b6;
+  font-size: 12px;
 }
 
 .promote-button {
@@ -919,7 +985,7 @@ main {
   color: #05131d;
   background: linear-gradient(100deg, var(--cyan), #8bbfff);
   box-shadow: 0 10px 28px rgba(64, 185, 230, 0.17), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 850;
 }
 
@@ -1208,6 +1274,78 @@ main {
   transform: translateY(12px);
 }
 
+@media (min-width: 1600px) {
+  .torrent-card {
+    padding: 30px;
+  }
+
+  .torrent-title-wrap h3 {
+    font-size: 30px;
+  }
+
+  .state-badge,
+  .file-count {
+    font-size: 16px;
+  }
+
+  .torrent-title-wrap > p {
+    font-size: 19px;
+  }
+
+  .torrent-title-wrap > p.seed-stats {
+    font-size: 18px;
+  }
+
+  .file-row {
+    gap: 16px;
+    padding: 16px;
+  }
+
+  .file-copy strong {
+    font-size: 20px;
+  }
+
+  .file-copy small {
+    font-size: 16px;
+  }
+
+  .file-meta strong {
+    font-size: 20px;
+  }
+
+  .file-meta small {
+    font-size: 15px;
+  }
+
+  .footer-message strong {
+    font-size: 19px;
+  }
+
+  .footer-message small {
+    font-size: 16px;
+  }
+
+  .promote-button {
+    min-height: 54px;
+    padding-inline: 24px;
+    font-size: 18px;
+  }
+}
+
+@media (max-width: 1500px) {
+  .topbar,
+  main {
+    width: calc(100% - 80px);
+  }
+}
+
+@media (max-width: 1100px) {
+  .topbar,
+  main {
+    width: calc(100% - 68px);
+  }
+}
+
 @media (max-width: 760px) {
   .topbar,
   main,
@@ -1241,6 +1379,12 @@ main {
   .hero {
     display: block;
     padding: 60px 0 36px;
+  }
+
+  .relay-overview {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 30px 0 24px;
   }
 
   .hero h1 {

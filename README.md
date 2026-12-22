@@ -58,7 +58,7 @@ The `webos/` directory is a hosted web app that redirects to the Pi. Package and
 
 ```bash
 ares-package ./webos -o ./packages
-ares-install -d <TV_DEVICE_NAME> ./packages/com.shadey216.reelradar_2.0.0_all.ipk
+ares-install -d <TV_DEVICE_NAME> ./packages/com.shadey216.reelradar_2.0.2_all.ipk
 ares-launch -d <TV_DEVICE_NAME> com.shadey216.reelradar
 ```
 

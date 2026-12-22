@@ -129,6 +129,13 @@ function formatDate(timestamp) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(timestamp * 1000))
 }
 
+function formatClock(date) {
+  return new Intl.DateTimeFormat(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(date)
+}
+
 function liveSeedingSeconds(torrent) {
   const reported = Math.max(0, Number(torrent.secondsSeeding) || 0)
   if (torrent.status !== 6) return reported
@@ -306,7 +313,7 @@ onBeforeUnmount(() => {
 
     <header class="topbar">
       <div class="brand" aria-label="Reel Relay">
-        <span class="brand-mark">
+        <span class="brand-mark relay-mark">
           <svg viewBox="0 0 32 32" aria-hidden="true"><path d="m12 9 11 7-11 7V9Z" /></svg>
         </span>
         <span>
@@ -317,25 +324,27 @@ onBeforeUnmount(() => {
 
       <ViewSwitcher active="relay" @navigate="emit('navigate', $event)" />
 
-      <div class="system-pills">
-        <span class="system-pill" :class="{ online: status?.storage?.mounted }">
-          <i></i> Storage
-        </span>
-        <span class="system-pill" :class="{ online: status?.transmission?.online }">
-          <i></i> Transmission
-        </span>
-        <span class="system-pill" :class="{ online: status?.plex?.online }">
-          <i></i> Plex
-        </span>
+      <div class="relay-topbar-status">
+        <div class="system-pills">
+          <span class="system-pill" :class="{ online: status?.storage?.mounted }">
+            <i></i> Storage
+          </span>
+          <span class="system-pill" :class="{ online: status?.transmission?.online }">
+            <i></i> Transmission
+          </span>
+          <span class="system-pill" :class="{ online: status?.plex?.online }">
+            <i></i> Plex
+          </span>
+        </div>
+        <time>{{ formatClock(new Date(nowMs)) }}</time>
       </div>
     </header>
 
     <main>
-      <section class="hero">
-        <div class="hero-copy">
-          <p class="eyebrow"><span></span> Media command center</p>
-          <h1>Your downloads,<br><em>ready for the big screen.</em></h1>
-          <p class="hero-description">Review completed torrents, choose the right video files, and relay them to your movies folder without interrupting a single seed.</p>
+      <section class="relay-overview">
+        <div>
+          <p class="section-kicker">COMPLETED DOWNLOADS</p>
+          <h1>Ready to relay</h1>
         </div>
 
         <button class="refresh-button" :class="{ spinning: refreshing }" :disabled="refreshing" @click="loadData({ quiet: true })">
@@ -365,10 +374,7 @@ onBeforeUnmount(() => {
 
       <section class="library-section">
         <div class="library-heading">
-          <div>
-            <p class="section-kicker">Completed library</p>
-            <h2>Choose what moves next</h2>
-          </div>
+          <h2>Completed library</h2>
 
         </div>
 
