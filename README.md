@@ -1,16 +1,23 @@
-# Reel Radar
+# Reel Universe
 
-Reel Radar is a LAN-only, TV-first Vue app for browsing an IPTorrents Recommended RSS feed and running category-scoped searches from an LG webOS TV.
+Reel Universe is a LAN-only, TV-first Vue app that combines Reel Radar discovery with Reel Relay's completed-download promotion workflow on an LG webOS TV.
 
-## V1 behavior
+## Views
 
-- Loads the private Recommended Torrents download feed on launch.
-- Refreshes Recommended results every five minutes while the app is visible.
-- Searches a fixed set of movie and TV categories only after explicit submission.
-- Keeps the IPTorrents feed URL and account parameters on the Pi.
-- Exposes no torrent or credential-bearing URLs to the browser.
-- Supports LG Magic Remote directional navigation, OK, and Back.
-- Shows release details without starting a download.
+- **Radar** is the default landing experience. It loads the private Recommended feed, refreshes it every five minutes while visible, and supports category-scoped movie and TV searches.
+- **Relay** reads completed torrents from the Pi's local Transmission RPC endpoint and safely hard-links selected video files into `/storage/movies` for Plex.
+- The views retain distinct green and blue themes while sharing a remote-friendly `Radar | Relay` switcher.
+- Back closes the active modal first, returns from Relay to Radar next, and exits only from Radar's root view.
+
+The standalone Reel Radar V1 MVP remains available at Git tag `v1.0.0`.
+
+## Security and safety
+
+- IPTorrents account parameters, private download URLs, the Plex token, and Transmission RPC access remain on the Pi.
+- HTTP access is restricted to loopback and RFC 1918 LAN clients.
+- Relay requires the expected `/storage` filesystem, validates source paths beneath `/storage/torrents/complete`, and never overwrites an existing movie.
+- Relay accepts only `.mkv`, `.mp4`, and `.avi` files over 300 MiB and uses hard links so Transmission can continue seeding without duplicate storage.
+- Promotion requests require a same-origin CSRF token.
 
 ## Next-phase notes
 
@@ -19,13 +26,15 @@ These are intentionally outside the frozen V1 scope:
 - Add selectable, server-normalized filters for file size, resolution, video codec, audio codec, and potentially source type.
 - On search results only, identify, highlight, and promote releases that are a strong fit for the current AV setup. Do not apply this treatment to the default Recommended feed.
 - The initial AV-fit profile is an LG OLED77C4AUA (C4), a Sonos Arc Ultra 2, and a preference for releases under 10 GB. Final compatibility and ranking rules still need to be designed before implementation.
-- Add a Pi-side Transmission RPC handoff without exposing feed or Transmission credentials to the TV.
-- Explore a shared TV app shell for Reel Radar and Reel Relay while keeping both workflows independently maintainable.
+- Add a Pi-side Transmission RPC handoff from Radar without exposing feed or Transmission credentials to the TV.
 
 ## Layout
 
-- `src/` — Vue TV interface
-- `server/` — RSS proxy, parser, static server, and LAN access controls
+- `src/views/` — independently themed Radar and Relay interfaces
+- `src/components/` — shared TV navigation
+- `server/feed.js` — RSS validation, search URL construction, and parsing
+- `server/relay.js` — Transmission, Plex, and hard-link promotion integration
+- `server/index.js` — unified API, static server, and LAN access controls
 - `scripts/` — native background start/stop and secret installation helpers
 - `webos/` — installable hosted-app launcher source
 - `config/` — private feed URL; ignored by Git
@@ -34,7 +43,7 @@ These are intentionally outside the frozen V1 scope:
 ## Pi setup
 
 ```bash
-cd /storage/apps/reel-radar
+cd /storage/apps/reel-universe
 npm install
 npm run check
 ./scripts/install-feed-url.sh
@@ -49,7 +58,7 @@ The `webos/` directory is a hosted web app that redirects to the Pi. Package and
 
 ```bash
 ares-package ./webos -o ./packages
-ares-install -d <TV_DEVICE_NAME> ./packages/com.shadey216.reelradar_1.0.0_all.ipk
+ares-install -d <TV_DEVICE_NAME> ./packages/com.shadey216.reelradar_2.0.0_all.ipk
 ares-launch -d <TV_DEVICE_NAME> com.shadey216.reelradar
 ```
 

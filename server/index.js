@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildFeedUrl, parseRssFeed, validateRecommendedFeedUrl } from './feed.js'
+import { handleRelayApi } from './relay.js'
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DIST_DIR = path.join(PROJECT_ROOT, 'dist')
@@ -168,16 +169,22 @@ async function serveStatic(request, response, pathname) {
 
 async function handleRequest(request, response) {
   if (!isPrivateClient(request.socket.remoteAddress)) {
-    sendJson(response, 403, { error: 'Reel Radar is available only on the local network.' })
+    sendJson(response, 403, { error: 'Reel Universe is available only on the local network.' })
     return
   }
 
   const url = new URL(request.url, 'http://reel-radar.local')
 
   try {
+    if (url.pathname.startsWith('/api/relay/')) {
+      setSecurityHeaders(response)
+      await handleRelayApi(request, response, url)
+      return
+    }
+
     if (request.method === 'GET' && url.pathname === '/api/status') {
       await readConfiguredFeedUrl()
-      sendJson(response, 200, { status: 'ok', app: 'Reel Radar', version: '1.0.0', feedConfigured: true })
+      sendJson(response, 200, { status: 'ok', app: 'Reel Universe', version: '2.0.0', feedConfigured: true })
       return
     }
 
@@ -201,13 +208,13 @@ async function handleRequest(request, response) {
     console.error(`[${new Date().toISOString()}] ${request.method} ${url.pathname}: ${error.message}`)
     const message = error.code === 'ENOENT'
       ? 'The private feed configuration is missing on the Pi.'
-      : error.message || 'Reel Radar hit an unexpected error.'
+      : error.message || 'Reel Universe hit an unexpected error.'
     sendJson(response, 502, { error: message })
   }
 }
 
 const server = createServer(handleRequest)
 server.listen(PORT, HOST, () => {
-  console.log(`Reel Radar listening on http://${HOST}:${PORT}`)
+  console.log(`Reel Universe listening on http://${HOST}:${PORT}`)
   console.log(`Feed credentials loaded from ${CONFIG_PATH.replace(homedir(), '~')}`)
 })

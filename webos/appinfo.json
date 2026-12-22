@@ -1,10 +1,10 @@
 {
   "id": "com.shadey216.reelradar",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "vendor": "Shadey216",
   "type": "web",
   "main": "index.html",
-  "title": "Reel Radar",
+  "title": "Reel Universe",
   "icon": "icon.png",
   "largeIcon": "largeicon.png",
   "requiredACG": [],

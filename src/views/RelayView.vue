@@ -1,0 +1,527 @@
+<script setup>
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import ViewSwitcher from '../components/ViewSwitcher.vue'
+
+const emit = defineEmits(['navigate'])
+
+const status = ref(null)
+const torrents = ref([])
+const loading = ref(true)
+const refreshing = ref(false)
+const promoting = ref(false)
+const error = ref('')
+const confirmTorrent = ref(null)
+const toast = ref(null)
+const nowMs = ref(Date.now())
+const torrentSnapshotAtMs = ref(Date.now())
+const selections = reactive({})
+let refreshTimer
+let clockTimer
+let toastTimer
+
+const summary = computed(() => ({
+  completed: torrents.value.length,
+  promoted: torrents.value.filter((torrent) => torrent.promotionState === 'promoted').length,
+  readyFiles: torrents.value.reduce((count, torrent) => count + torrent.readyCount, 0),
+  plexIndexedFiles: torrents.value.reduce((count, torrent) => count + torrent.plexIndexedCount, 0),
+}))
+
+function showToast(message, tone = 'success') {
+  toast.value = { message, tone }
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => { toast.value = null }, 5000)
+}
+
+async function fetchJson(url, options) {
+  const response = await fetch(url, options)
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok && response.status !== 207) throw new Error(payload.error || `Request failed (${response.status})`)
+  return payload
+}
+
+function syncSelections() {
+  for (const torrent of torrents.value) {
+    const readyIndexes = new Set(torrent.files.filter((file) => file.state === 'ready').map((file) => file.index))
+    if (!selections[torrent.id]) {
+      selections[torrent.id] = readyIndexes
+      continue
+    }
+    selections[torrent.id] = new Set([...selections[torrent.id]].filter((index) => readyIndexes.has(index)))
+  }
+}
+
+async function loadData({ quiet = false } = {}) {
+  if (quiet) refreshing.value = true
+  else loading.value = true
+  error.value = ''
+  try {
+    status.value = await fetchJson('/api/relay/status')
+    if (!status.value.storage.mounted) throw new Error('The storage drive is not mounted. Run the media startup script first.')
+    if (!status.value.transmission.online) throw new Error('Transmission is offline. Start the media stack and refresh.')
+    const data = await fetchJson('/api/relay/torrents')
+    torrents.value = data.torrents
+    torrentSnapshotAtMs.value = Date.parse(data.refreshedAt) || Date.now()
+    nowMs.value = Date.now()
+    syncSelections()
+  } catch (requestError) {
+    error.value = requestError.message
+  } finally {
+    loading.value = false
+    refreshing.value = false
+  }
+}
+
+function toggleSelection(torrentId, fileIndex) {
+  const current = new Set(selections[torrentId] || [])
+  if (current.has(fileIndex)) current.delete(fileIndex)
+  else current.add(fileIndex)
+  selections[torrentId] = current
+}
+
+function selectedIndexes(torrentId) {
+  return [...(selections[torrentId] || [])]
+}
+
+function openConfirmation(torrent) {
+  if (!selectedIndexes(torrent.id).length) return
+  confirmTorrent.value = torrent
+  nextTick(() => focusElement(document.querySelector('[data-modal-action="cancel"]')))
+}
+
+function closeConfirmation() {
+  confirmTorrent.value = null
+  nextTick(() => focusElement(document.querySelector('[data-relay-action]:not(:disabled)')))
+}
+
+async function promoteTorrent() {
+  const torrent = confirmTorrent.value
+  if (!torrent) return
+  promoting.value = true
+  try {
+    const result = await fetchJson('/api/relay/promote', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': status.value.csrfToken,
+      },
+      body: JSON.stringify({ torrentId: torrent.id, fileIndexes: selectedIndexes(torrent.id) }),
+    })
+    confirmTorrent.value = null
+    if (result.failed) showToast(`${result.promoted} promoted, ${result.failed} need attention.`, 'warning')
+    else showToast(result.promoted === 1 ? 'Movie linked to the movies folder.' : `${result.promoted} movies linked to the movies folder.`)
+    await loadData({ quiet: true })
+  } catch (requestError) {
+    showToast(requestError.message, 'error')
+  } finally {
+    promoting.value = false
+  }
+}
+
+function formatBytes(bytes = 0) {
+  if (!bytes) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  const unit = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
+  return `${(bytes / (1024 ** unit)).toFixed(unit > 2 ? 2 : 0)} ${units[unit]}`
+}
+
+function formatDate(timestamp) {
+  if (!timestamp) return 'Recently completed'
+  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(timestamp * 1000))
+}
+
+function liveSeedingSeconds(torrent) {
+  const reported = Math.max(0, Number(torrent.secondsSeeding) || 0)
+  if (torrent.status !== 6) return reported
+  return reported + Math.max(0, Math.floor((nowMs.value - torrentSnapshotAtMs.value) / 1000))
+}
+
+function formatDuration(totalSeconds) {
+  const seconds = Math.max(0, Math.floor(totalSeconds))
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h ${minutes % 60}m`
+  const days = Math.floor(hours / 24)
+  return `${days}d ${hours % 24}h`
+}
+
+function formatRatio(ratio) {
+  const value = Number(ratio)
+  return Number.isFinite(value) && value >= 0 ? value.toFixed(2) : '—'
+}
+
+function stateLabel(torrent) {
+  if (torrent.promotionState === 'promoted') return 'Promoted'
+  if (torrent.promotionState === 'partial') return `${torrent.promotedCount}/${torrent.files.length} promoted`
+  if (torrent.promotionState === 'blocked') return 'Needs attention'
+  if (torrent.promotionState === 'empty') return 'No eligible videos'
+  return 'Ready to promote'
+}
+
+function fileStateLabel(file) {
+  if (file.state === 'promoted') {
+    if (file.plexState === 'indexed') return 'In Plex'
+    if (file.plexState === 'pending') return 'Waiting for Plex'
+    return 'Linked'
+  }
+  return {
+    ready: 'Ready',
+    conflict: 'Filename conflict',
+    missing: 'Missing',
+    invalid: 'Blocked',
+  }[file.state] || file.state
+}
+
+function focusElement(element) {
+  if (!element) return
+  element.focus({ preventScroll: true })
+  element.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' })
+}
+
+function visibleElements(selector) {
+  return [...document.querySelectorAll(selector)].filter((element) => {
+    if (element.disabled) return false
+    const rect = element.getBoundingClientRect()
+    return rect.width > 0 && rect.height > 0
+  })
+}
+
+function focusRelayLanding() {
+  nextTick(() => {
+    window.scrollTo(0, 0)
+    document.querySelector('[data-view-nav="relay"]')?.focus({ preventScroll: true })
+  })
+}
+
+function moveRelayFocus(direction) {
+  const current = document.activeElement
+  const radarNav = document.querySelector('[data-view-nav="radar"]')
+  const relayNav = document.querySelector('[data-view-nav="relay"]')
+  const refreshButton = document.querySelector('.refresh-button:not(:disabled)')
+  const cards = visibleElements('[data-relay-card]')
+  const actions = visibleElements('[data-relay-action]')
+  const modalActions = visibleElements('[data-modal-action]')
+
+  if (confirmTorrent.value) {
+    const modalIndex = modalActions.indexOf(current)
+    if (direction === 'left') focusElement(modalActions[Math.max(0, modalIndex - 1)] || modalActions[0])
+    if (direction === 'right') focusElement(modalActions[Math.min(modalActions.length - 1, modalIndex + 1)] || modalActions[0])
+    return
+  }
+
+  if (!current || current === document.body) {
+    focusElement(relayNav)
+    return
+  }
+
+  if (current === radarNav || current === relayNav) {
+    if (direction === 'left') focusElement(radarNav)
+    if (direction === 'right') focusElement(relayNav)
+    if (direction === 'up') focusElement(refreshButton)
+    if (direction === 'down') focusElement(cards[0] || actions[0] || refreshButton)
+    return
+  }
+
+  if (current === refreshButton) {
+    if (direction === 'up') focusElement(relayNav)
+    if (direction === 'down') focusElement(cards[0] || actions[0])
+    return
+  }
+
+  const cardIndex = cards.indexOf(current)
+  if (cardIndex !== -1) {
+    if (direction === 'up') focusElement(cardIndex === 0 ? relayNav : cards[cardIndex - 1])
+    if (direction === 'down') focusElement(cards[Math.min(cards.length - 1, cardIndex + 1)])
+    if (direction === 'left') focusElement(relayNav)
+    if (direction === 'right') {
+      const cardAction = [...current.querySelectorAll('[data-relay-action]')].find((element) => !element.disabled)
+      focusElement(cardAction)
+    }
+    return
+  }
+
+  const actionIndex = actions.indexOf(current)
+  if (actionIndex === -1) {
+    focusElement(actions[0] || relayNav)
+    return
+  }
+
+  if (direction === 'up') {
+    const parentCard = current.closest('[data-relay-card]')
+    focusElement(actionIndex === 0 ? (parentCard || relayNav) : actions[actionIndex - 1])
+  }
+  if (direction === 'down') {
+    focusElement(actions[Math.min(actions.length - 1, actionIndex + 1)])
+  }
+  if (direction === 'left') focusElement(current.closest('[data-relay-card]') || relayNav)
+}
+
+function onKeyDown(event) {
+  const code = event.keyCode || event.which
+  const isBack = code === 461 || event.key === 'Escape'
+
+  if (isBack) {
+    event.preventDefault()
+    if (confirmTorrent.value) closeConfirmation()
+    else emit('navigate', 'radar')
+    return
+  }
+
+  if (code === 13 && document.activeElement?.matches?.('[data-relay-card]')) {
+    event.preventDefault()
+    const cardAction = [...document.activeElement.querySelectorAll('[data-relay-action]')].find((element) => !element.disabled)
+    focusElement(cardAction)
+    return
+  }
+
+  const directions = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' }
+  if (directions[code]) {
+    event.preventDefault()
+    moveRelayFocus(directions[code])
+  }
+}
+
+onMounted(() => {
+  window.scrollTo(0, 0)
+  window.addEventListener('keydown', onKeyDown)
+  loadData().then(focusRelayLanding)
+  clockTimer = setInterval(() => { nowMs.value = Date.now() }, 1000)
+  refreshTimer = setInterval(() => loadData({ quiet: true }), 60000)
+})
+
+onBeforeUnmount(() => {
+  clearInterval(clockTimer)
+  clearInterval(refreshTimer)
+  clearTimeout(toastTimer)
+  window.removeEventListener('keydown', onKeyDown)
+})
+</script>
+
+<template>
+  <div class="relay-view app-shell">
+    <div class="ambient ambient-one"></div>
+    <div class="ambient ambient-two"></div>
+    <div class="grid-glow"></div>
+
+    <header class="topbar">
+      <div class="brand" aria-label="Reel Relay">
+        <span class="brand-mark">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="m12 9 11 7-11 7V9Z" /></svg>
+        </span>
+        <span>
+          <strong>Reel Relay</strong>
+          <small>Transmission → Movies</small>
+        </span>
+      </div>
+
+      <ViewSwitcher active="relay" @navigate="emit('navigate', $event)" />
+
+      <div class="system-pills">
+        <span class="system-pill" :class="{ online: status?.storage?.mounted }">
+          <i></i> Storage
+        </span>
+        <span class="system-pill" :class="{ online: status?.transmission?.online }">
+          <i></i> Transmission
+        </span>
+        <span class="system-pill" :class="{ online: status?.plex?.online }">
+          <i></i> Plex
+        </span>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow"><span></span> Media command center</p>
+          <h1>Your downloads,<br><em>ready for the big screen.</em></h1>
+          <p class="hero-description">Review completed torrents, choose the right video files, and relay them to your movies folder without interrupting a single seed.</p>
+        </div>
+
+        <button class="refresh-button" :class="{ spinning: refreshing }" :disabled="refreshing" @click="loadData({ quiet: true })">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7" /></svg>
+          <span>{{ refreshing ? 'Syncing' : 'Refresh' }}</span>
+        </button>
+      </section>
+
+      <section class="stat-grid" aria-label="Media summary">
+        <article class="stat-card accent-cyan">
+          <span class="stat-icon">↓</span>
+          <div><strong>{{ summary.completed }}</strong><span>Completed downloads</span></div>
+        </article>
+        <article class="stat-card accent-violet">
+          <span class="stat-icon">↗</span>
+          <div><strong>{{ summary.readyFiles }}</strong><span>Files ready to relay</span></div>
+        </article>
+        <article class="stat-card accent-green">
+          <span class="stat-icon">↗</span>
+          <div><strong>{{ summary.promoted }}</strong><span>Fully linked</span></div>
+        </article>
+        <article class="stat-card accent-plex">
+          <span class="stat-icon">✓</span>
+          <div><strong>{{ summary.plexIndexedFiles }}</strong><span>Files indexed by Plex</span></div>
+        </article>
+      </section>
+
+      <section class="library-section">
+        <div class="library-heading">
+          <div>
+            <p class="section-kicker">Completed library</p>
+            <h2>Choose what moves next</h2>
+          </div>
+
+        </div>
+
+        <div v-if="error" class="notice error-notice">
+          <span>!</span>
+          <div><strong>Relay unavailable</strong><p>{{ error }}</p></div>
+          <button data-relay-action @click="loadData()">Try again</button>
+        </div>
+
+        <div v-if="loading" class="skeleton-list" aria-label="Loading downloads">
+          <div v-for="index in 3" :key="index" class="skeleton-card"><i></i><i></i><i></i></div>
+        </div>
+
+        <div v-else-if="!error && torrents.length" class="torrent-list">
+          <article
+            v-for="torrent in torrents"
+            :key="torrent.id"
+            class="torrent-card"
+            :class="`state-${torrent.promotionState}`"
+            data-relay-card
+            tabindex="0"
+          >
+            <div v-if="torrent.promotionState === 'promoted'" class="promoted-watermark" aria-hidden="true">↗</div>
+
+            <div class="torrent-header">
+              <div class="poster-tile" :class="{ complete: torrent.promotionState === 'promoted' }">
+                <svg v-if="torrent.promotionState !== 'promoted'" viewBox="0 0 32 32" aria-hidden="true"><path d="m12 9 11 7-11 7V9Z" /></svg>
+                <span v-else>↗</span>
+              </div>
+
+              <div class="torrent-title-wrap">
+                <div class="torrent-badges">
+                  <span class="state-badge" :class="torrent.promotionState">{{ stateLabel(torrent) }}</span>
+                  <span class="file-count">{{ torrent.files.length }} video{{ torrent.files.length === 1 ? '' : 's' }}</span>
+                </div>
+                <h3>{{ torrent.name }}</h3>
+                <p>{{ formatBytes(torrent.totalSize) }} <b>•</b> Finished {{ formatDate(torrent.doneDate) }}</p>
+                <p class="seed-stats">
+                  <span class="seed-indicator" :class="{ active: torrent.status === 6 }"></span>
+                  {{ torrent.status === 6 ? 'Seeding' : 'Seeded' }} {{ formatDuration(liveSeedingSeconds(torrent)) }}
+                  <b>•</b> Ratio {{ formatRatio(torrent.uploadRatio) }}
+                  <b>•</b> {{ formatBytes(torrent.uploadedEver) }} uploaded
+                </p>
+              </div>
+
+              <div class="completion-orbit" :class="{ promoted: torrent.promotionState === 'promoted' }">
+                <span>{{ torrent.promotionState === 'promoted' ? '↗' : '100%' }}</span>
+              </div>
+            </div>
+
+            <div v-if="torrent.files.length" class="file-list">
+              <button
+                v-for="file in torrent.files"
+                :key="file.index"
+                type="button"
+                data-relay-action
+                class="file-row"
+                :class="[`file-${file.state}`, { selected: selections[torrent.id]?.has(file.index) }]"
+                :disabled="file.state !== 'ready'"
+                @click="toggleSelection(torrent.id, file.index)"
+              >
+                <span class="checkbox" aria-hidden="true">
+                  <span v-if="file.state === 'promoted'">↗</span>
+                  <svg v-else-if="selections[torrent.id]?.has(file.index)" viewBox="0 0 20 20"><path d="m4 10 4 4 8-9" /></svg>
+                  <span v-else-if="file.state !== 'ready'">!</span>
+                </span>
+                <span class="file-copy">
+                  <strong>{{ file.name }}</strong>
+                  <small>{{ file.relativePath }}</small>
+                </span>
+                <span class="file-meta">
+                  <strong>{{ formatBytes(file.size) }}</strong>
+                  <small :class="file.plexState === 'indexed' ? 'plex-indexed' : (file.plexState === 'pending' ? 'plex-pending' : file.state)">{{ fileStateLabel(file) }}</small>
+                </span>
+              </button>
+            </div>
+
+            <div v-else class="no-video-note">No video files over 300 MB were found in this torrent.</div>
+
+            <div class="torrent-footer">
+              <div class="footer-message">
+                <template v-if="torrent.promotionState === 'promoted'">
+                  <template v-if="torrent.plexSyncState === 'indexed'">
+                    <span class="plex-disc">✓</span>
+                    <p><strong>Synced with Plex</strong><small>Hard link verified and indexed</small></p>
+                  </template>
+                  <template v-else>
+                    <span class="link-disc">↗</span>
+                    <p>
+                      <strong>Linked to movies folder</strong>
+                      <small>{{ status?.plex?.online ? 'Waiting for Plex auto-scan' : 'Plex verification unavailable' }}</small>
+                    </p>
+                  </template>
+                </template>
+                <template v-else-if="torrent.conflictCount">
+                  <span class="warning-disc">!</span>
+                  <p><strong>{{ torrent.conflictCount }} filename conflict{{ torrent.conflictCount === 1 ? '' : 's' }}</strong><small>Existing movies will never be overwritten</small></p>
+                </template>
+                <template v-else>
+                  <span class="pulse-disc"></span>
+                  <p><strong>{{ selectedIndexes(torrent.id).length }} selected</strong><small>Hard links use no extra disk space</small></p>
+                </template>
+              </div>
+
+              <button
+                v-if="torrent.readyCount"
+                class="promote-button"
+                data-relay-action
+                :disabled="!selectedIndexes(torrent.id).length"
+                @click="openConfirmation(torrent)"
+              >
+                Promote selected
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
+              </button>
+            </div>
+          </article>
+        </div>
+
+        <div v-else-if="!error" class="empty-state">
+          <div class="empty-orbit"><span>✓</span></div>
+          <h3>Nothing waiting in the wings</h3>
+          <p>Completed downloads will appear here automatically.</p>
+        </div>
+      </section>
+    </main>
+
+    <Transition name="modal">
+      <div v-if="confirmTorrent" class="modal-backdrop" @click.self="closeConfirmation">
+        <section class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+          <div class="modal-icon">↗</div>
+          <p class="section-kicker">Final check</p>
+          <h2 id="confirm-title">Promote selected files?</h2>
+          <p class="modal-description">This will hard-link <strong>{{ selectedIndexes(confirmTorrent.id).length }}</strong> selected video{{ selectedIndexes(confirmTorrent.id).length === 1 ? '' : 's' }} from:</p>
+          <div class="modal-torrent">{{ confirmTorrent.name }}</div>
+          <p class="modal-footnote">The torrent files stay exactly where they are, so Transmission can continue seeding.</p>
+          <div class="modal-actions">
+            <button class="secondary-button" data-modal-action="cancel" :disabled="promoting" @click="closeConfirmation">Cancel</button>
+            <button class="promote-button" data-modal-action="confirm" :disabled="promoting" @click="promoteTorrent">
+              {{ promoting ? 'Promoting…' : 'Yes, promote' }}
+              <svg v-if="!promoting" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
+            </button>
+          </div>
+        </section>
+      </div>
+    </Transition>
+
+    <Transition name="toast">
+      <div v-if="toast" class="toast" :class="toast.tone">
+        <span>{{ toast.tone === 'success' ? '↗' : '!' }}</span>
+        {{ toast.message }}
+      </div>
+    </Transition>
+  </div>
+</template>
+
+<style scoped src="../styles/relay.css"></style>
