@@ -18,9 +18,35 @@ const MIN_VIDEO_SIZE = 300 * 1024 * 1024
 const VIDEO_EXTENSIONS = new Set(['.mkv', '.mp4', '.avi'])
 const CSRF_TOKEN = randomBytes(24).toString('base64url')
 
+function configuredThreshold(value, fallback) {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback
+}
+
+const REEL_CLEAR_SEED_DAYS = configuredThreshold(process.env.REEL_CLEAR_SEED_DAYS, 14)
+const REEL_CLEAR_RATIO = configuredThreshold(process.env.REEL_CLEAR_RATIO, 1)
+
 let transmissionSessionId = ''
 let torrentBaseReal = null
 let plexCache = { expiresAt: 0, value: null }
+
+export function evaluateRemovalClearance(torrent, promotionState, {
+  seedDays = REEL_CLEAR_SEED_DAYS,
+  ratio = REEL_CLEAR_RATIO,
+} = {}) {
+  const seedSecondsThreshold = configuredThreshold(seedDays, REEL_CLEAR_SEED_DAYS) * 86_400
+  const ratioThreshold = configuredThreshold(ratio, REEL_CLEAR_RATIO)
+  const seedTimeMet = Math.max(0, Number(torrent?.secondsSeeding) || 0) >= seedSecondsThreshold
+  const ratioMet = Math.max(0, Number(torrent?.uploadRatio) || 0) >= ratioThreshold
+  const eligible = promotionState === 'promoted' && (seedTimeMet || ratioMet)
+
+  return {
+    eligible,
+    seedTimeMet,
+    ratioMet,
+    reason: eligible ? (seedTimeMet && ratioMet ? 'both' : (seedTimeMet ? 'seed-time' : 'ratio')) : null,
+  }
+}
 
 function sendJson(response, statusCode, payload) {
   const body = JSON.stringify(payload)
@@ -280,6 +306,8 @@ async function analyzeTorrent(torrent, plex) {
   else if (promotedCount > 0) promotionState = 'partial'
   else if (readyCount === 0 && conflictCount > 0) promotionState = 'blocked'
 
+  const removalClearance = evaluateRemovalClearance(torrent, promotionState)
+
   return {
     id: torrent.id,
     name: torrent.name,
@@ -294,6 +322,7 @@ async function analyzeTorrent(torrent, plex) {
     uploadedEver: torrent.uploadedEver,
     rateUpload: torrent.rateUpload,
     promotionState,
+    removalClearance,
     promotedCount,
     plexIndexedCount,
     plexSyncState: promotedCount === 0 ? 'not-linked' : (plexIndexedCount === promotedCount ? 'indexed' : 'pending'),

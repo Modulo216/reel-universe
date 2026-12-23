@@ -349,8 +349,8 @@ onBeforeUnmount(() => {
           <span class="radar-dot"></span>
         </div>
         <div>
-          <p class="eyebrow">YOUR MEDIA SCOUT</p>
-          <h1>Reel Radar</h1>
+          <small class="eyebrow">YOUR MEDIA SCOUT</small>
+          <strong class="brand">Reel Radar</strong>
         </div>
       </div>
 

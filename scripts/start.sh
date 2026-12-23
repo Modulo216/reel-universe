@@ -7,6 +7,8 @@ RUN_DIR="$PROJECT_DIR/run"
 PID_FILE="$RUN_DIR/reel-universe.pid"
 LOG_FILE="$RUN_DIR/reel-universe.log"
 CONFIG_FILE="$PROJECT_DIR/config/iptorrents-feed-url"
+CLEAR_SEED_DAYS_FILE="$PROJECT_DIR/config/reel-clear-seed-days"
+CLEAR_RATIO_FILE="$PROJECT_DIR/config/reel-clear-ratio"
 
 if [[ ! -x "$NODE_BINARY" ]]; then
   printf 'Error: Node is not available at %s.\n' "$NODE_BINARY" >&2
@@ -27,6 +29,16 @@ fi
 if [[ ! -f "$PROJECT_DIR/dist/index.html" ]]; then
   printf 'Error: the frontend is not built. Run npm run build.\n' >&2
   exit 1
+fi
+
+if [[ -z "${REEL_CLEAR_SEED_DAYS:-}" && -s "$CLEAR_SEED_DAYS_FILE" ]]; then
+  REEL_CLEAR_SEED_DAYS="$(<"$CLEAR_SEED_DAYS_FILE")"
+  export REEL_CLEAR_SEED_DAYS
+fi
+
+if [[ -z "${REEL_CLEAR_RATIO:-}" && -s "$CLEAR_RATIO_FILE" ]]; then
+  REEL_CLEAR_RATIO="$(<"$CLEAR_RATIO_FILE")"
+  export REEL_CLEAR_RATIO
 fi
 
 mkdir -p "$RUN_DIR"

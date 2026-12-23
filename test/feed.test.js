@@ -45,3 +45,17 @@ test('parses IPTorrents RSS metadata', () => {
     publishedLabel: 'Added 10h ago',
   })
 })
+
+test('includes the year when an older item uses a calendar date', () => {
+  const xml = `<?xml version="1.0"?><rss version="2.0"><channel>
+    <title>IPT</title><description>IPT search results</description>
+    <item><title>Older Release</title><link>https://iptorrents.com/download/older</link>
+      <pubDate>Sun, 13 Dec 2026 05:01:52 +0000</pubDate>
+      <description>21.4 GB; Movie/4K (S:16 L:2)</description>
+    </item>
+  </channel></rss>`
+
+  const feed = parseRssFeed(xml, { now: new Date('2026-12-22T15:11:36Z') })
+
+  assert.equal(feed.items[0].publishedLabel, 'Dec 13, 2026')
+})

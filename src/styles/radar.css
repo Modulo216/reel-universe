@@ -103,6 +103,13 @@ button {
   border-bottom: 1px solid var(--line);
 }
 
+.brand {
+  letter-spacing: -.04em;
+  font-size: 36px;
+  line-height: 1;
+  display: block;
+}
+
 .brand-lockup,
 .topbar-status,
 .search-form,
@@ -127,11 +134,15 @@ button {
   letter-spacing: -0.04em;
 }
 
+small.eyebrow {
+  letter-spacing: .19em;
+  text-transform: uppercase;
+  font-size: 15px;
+}
+
 .eyebrow,
 .section-kicker {
-  margin: 0 0 4px;
   color: var(--mint);
-  font-size: 15px;
   font-weight: 800;
   letter-spacing: 0.19em;
 }

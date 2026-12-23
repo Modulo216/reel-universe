@@ -55,6 +55,18 @@ npm run check
 
 Open `http://192.168.0.25:8788` from the local network.
 
+## Deploy from the Mac
+
+Build, test, sync both frontend and backend files, restart the Pi service, and verify its health with one command:
+
+```bash
+npm run deploy
+```
+
+The deployment preserves the Pi's `config/`, `run/`, `node_modules/`, and packaged webOS apps. Override the defaults with `REEL_DEPLOY_HOST`, `REEL_DEPLOY_DIR`, or `REEL_HEALTH_URL` when needed.
+
+Reel Cleared defaults to fully promoted torrents that have seeded for 14 days or reached ratio 1.0. Optional persistent overrides can be placed on the Pi in `config/reel-clear-seed-days` and `config/reel-clear-ratio`; deployment preserves both files. The equivalent runtime variables are `REEL_CLEAR_SEED_DAYS` and `REEL_CLEAR_RATIO`.
+
 ## webOS launcher
 
 The `webos/` directory is a hosted web app that redirects to the Pi. Package and install it with LG's current webOS CLI:

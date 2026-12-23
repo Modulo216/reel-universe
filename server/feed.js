@@ -39,7 +39,7 @@ function publishedLabel(value, now = new Date()) {
   if (hours < 24) return `Added ${hours}h ago`
   const days = Math.floor(hours / 24)
   if (days < 7) return `Added ${days}d ago`
-  return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(date)
+  return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric' }).format(date)
 }
 
 export function validateRecommendedFeedUrl(value) {

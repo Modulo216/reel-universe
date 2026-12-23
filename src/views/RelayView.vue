@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
 
 const emit = defineEmits(['navigate'])
@@ -457,11 +458,12 @@ onBeforeUnmount(() => {
             v-for="torrent in torrents"
             :key="torrent.id"
             class="torrent-card"
-            :class="`state-${torrent.promotionState}`"
+            :class="[`state-${torrent.promotionState}`, { 'reel-cleared': torrent.removalClearance?.eligible }]"
             data-relay-card
             tabindex="0"
           >
             <div v-if="torrent.promotionState === 'promoted'" class="promoted-watermark" aria-hidden="true">↗</div>
+            <ReelVerifiedSeal v-if="torrent.verificationState === 'verified'" />
 
             <div class="torrent-header">
               <div class="poster-tile" :class="{ complete: torrent.promotionState === 'promoted' }">
@@ -473,8 +475,16 @@ onBeforeUnmount(() => {
                 <div class="torrent-badges">
                   <span class="state-badge" :class="torrent.promotionState">{{ stateLabel(torrent) }}</span>
                   <span class="file-count">{{ torrent.files.length }} video{{ torrent.files.length === 1 ? '' : 's' }}</span>
-                  <span v-if="torrent.verificationState === 'verified'" class="verification-badge verified">REEL VERIFIED <b>✓</b></span>
-                  <span v-else-if="torrent.verificationState === 'review'" class="verification-badge review">REVIEW MEDIA <b>!</b></span>
+                  <span
+                    v-if="torrent.removalClearance?.eligible"
+                    class="clearance-check"
+                    role="img"
+                    aria-label="Reel Cleared — safe to remove"
+                    title="Reel Cleared — safe to remove"
+                  >
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-9" /></svg>
+                  </span>
+                  <span v-if="torrent.verificationState === 'review'" class="verification-badge review">REVIEW MEDIA <b>!</b></span>
                 </div>
                 <h3>{{ torrent.name }}</h3>
                 <p>{{ formatBytes(torrent.totalSize) }} <b>•</b> Finished {{ formatDate(torrent.doneDate) }}</p>
@@ -559,6 +569,7 @@ onBeforeUnmount(() => {
                 </button>
                 <button
                   class="remove-button"
+                  :class="{ cleared: torrent.removalClearance?.eligible }"
                   data-relay-action
                   :data-remove-torrent="torrent.id"
                   type="button"
