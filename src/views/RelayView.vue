@@ -468,6 +468,7 @@ onBeforeUnmount(() => {
             <div class="torrent-header">
               <div class="poster-tile" :class="{ complete: torrent.promotionState === 'promoted' }">
                 <svg v-if="torrent.promotionState !== 'promoted'" viewBox="0 0 32 32" aria-hidden="true"><path d="m12 9 11 7-11 7V9Z" /></svg>
+                <span v-else-if="torrent.removalClearance?.eligible">✓</span>
                 <span v-else>↗</span>
               </div>
 
@@ -497,7 +498,7 @@ onBeforeUnmount(() => {
               </div>
 
               <div class="completion-orbit" :class="{ promoted: torrent.promotionState === 'promoted' }">
-                <span>{{ torrent.promotionState === 'promoted' ? '↗' : '100%' }}</span>
+                <span>{{ torrent.removalClearance?.eligible ? '✓' : (torrent.promotionState === 'promoted' ? '↗' : '100%') }}</span>
               </div>
             </div>
 
