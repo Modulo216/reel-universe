@@ -40,7 +40,12 @@ const summary = computed(() => ({
 }))
 
 function showToast(message, tone = 'success') {
-  toast.value = { message, tone }
+  const titles = {
+    success: 'Relay complete',
+    warning: 'Needs attention',
+    error: 'Relay action failed',
+  }
+  toast.value = { message, tone, title: titles[tone] || 'Reel Relay' }
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => { toast.value = null }, 5000)
 }
@@ -771,10 +776,22 @@ onBeforeUnmount(() => {
       </div>
     </Transition>
 
-    <Transition name="toast">
-      <div v-if="toast" class="toast" :class="toast.tone">
-        <span>{{ toast.tone === 'success' ? '↗' : '!' }}</span>
-        {{ toast.message }}
+    <Transition name="relay-toast">
+      <div
+        v-if="toast"
+        class="relay-toast"
+        :class="toast.tone"
+        :role="toast.tone === 'error' ? 'alert' : 'status'"
+        :aria-live="toast.tone === 'error' ? 'assertive' : 'polite'"
+        aria-atomic="true"
+      >
+        <span class="relay-toast-icon" aria-hidden="true">
+          {{ toast.tone === 'success' ? '✓' : toast.tone === 'warning' ? '!' : '×' }}
+        </span>
+        <div>
+          <strong>{{ toast.title }}</strong>
+          <p>{{ toast.message }}</p>
+        </div>
       </div>
     </Transition>
   </div>
