@@ -5,7 +5,7 @@ Reel Universe is a LAN-only, TV-first Vue app that combines Reel Radar discovery
 ## Views
 
 - **Radar** is the default landing experience. It loads the private Recommended feed, refreshes it every five minutes while visible, supports category-scoped movie and TV searches, and can send a selected release directly to Transmission. Search results promote up to three title-detected AV matches as Reel Certified; the Recommended feed is never ranked.
-- **Relay** reads completed torrents from the Pi's local Transmission RPC endpoint and safely hard-links selected video files into `/storage/movies` for Plex.
+- **Relay** reads completed torrents from the Pi's local Transmission RPC endpoint, safely hard-links selected video files into `/storage/movies` for Plex, and can remove completed torrents with their download data without deleting promoted movie links.
 - The views retain distinct green and blue themes while sharing a remote-friendly `Radar | Relay` switcher.
 - Back closes the active modal first, returns from Relay to Radar next, and exits only from Radar's root view.
 
@@ -17,6 +17,7 @@ The standalone Reel Radar V1 MVP remains available at Git tag `v1.0.0`.
 - Radar downloads private torrent metadata on the Pi and sends it to Transmission without exposing the credential-bearing source URL to the TV.
 - HTTP access is restricted to loopback and RFC 1918 LAN clients.
 - Relay requires the expected `/storage` filesystem, validates source paths beneath `/storage/torrents/complete`, and never overwrites an existing movie.
+- Torrent removal is limited to completed downloads under `/storage/torrents/complete`; promoted hard links under `/storage/movies` are never targeted.
 - Relay accepts only `.mkv`, `.mp4`, and `.avi` files over 300 MiB and uses hard links so Transmission can continue seeding without duplicate storage.
 - Promotion requests require a same-origin CSRF token.
 
@@ -58,7 +59,7 @@ The `webos/` directory is a hosted web app that redirects to the Pi. Package and
 
 ```bash
 ares-package ./webos -o ./packages
-ares-install -d <TV_DEVICE_NAME> ./packages/com.shadey216.reelradar_2.2.0_all.ipk
+ares-install -d <TV_DEVICE_NAME> ./packages/com.shadey216.reelradar_2.3.0_all.ipk
 ares-launch -d <TV_DEVICE_NAME> com.shadey216.reelradar
 ```
 

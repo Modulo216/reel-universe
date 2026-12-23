@@ -90,7 +90,7 @@ async function plexRequest(pathname, query = {}) {
       Accept: 'application/json',
       'X-Plex-Token': token,
       'X-Plex-Product': 'Reel Relay',
-      'X-Plex-Version': '2.2.0',
+      'X-Plex-Version': '2.3.0',
       'X-Plex-Client-Identifier': 'reel-relay-htpcpi',
     },
     signal: AbortSignal.timeout(7000),
@@ -380,6 +380,43 @@ async function promoteSelectedFiles(torrentId, requestedIndexes) {
   return { torrentId, promoted, failed, results }
 }
 
+export async function removeTorrentAndData(torrentId, { rpc = transmissionRpc, getMount = getMountState } = {}) {
+  if (!Number.isInteger(torrentId) || torrentId < 0) {
+    throw Object.assign(new Error('A valid torrentId is required.'), { statusCode: 400 })
+  }
+
+  const mount = await getMount()
+  if (!mount.mounted) throw Object.assign(new Error('The expected storage drive is not mounted.'), { statusCode: 409 })
+
+  const { torrents = [] } = await rpc('torrent-get', {
+    ids: [torrentId],
+    fields: ['id', 'name', 'percentDone', 'downloadDir'],
+  })
+  const torrent = torrents.find((candidate) => candidate.id === torrentId)
+  if (!torrent) throw Object.assign(new Error('Torrent not found.'), { statusCode: 404 })
+  if (torrent.percentDone < 0.999999) {
+    throw Object.assign(new Error('Only completed torrents can be removed from Reel Relay.'), { statusCode: 409 })
+  }
+
+  const completedRoot = path.resolve(TORRENT_BASE)
+  const downloadDir = path.resolve(torrent.downloadDir || '')
+  if (!isPathInside(completedRoot, downloadDir)) {
+    throw Object.assign(new Error('Torrent data is outside the completed-torrents directory.'), { statusCode: 409 })
+  }
+
+  await rpc('torrent-remove', {
+    ids: [torrentId],
+    'delete-local-data': true,
+  })
+
+  return {
+    torrentId,
+    name: torrent.name,
+    removed: true,
+    deletedLocalData: true,
+  }
+}
+
 async function readJsonBody(request) {
   const chunks = []
   let size = 0
@@ -436,6 +473,16 @@ export async function handleRelayApi(request, response, url) {
       }
       const result = await promoteSelectedFiles(body.torrentId, body.fileIndexes)
       return sendJson(response, result.failed ? 207 : 200, result)
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/relay/remove') {
+      verifyMutationRequest(request)
+      const body = await readJsonBody(request)
+      if (!Number.isInteger(body.torrentId)) {
+        return sendJson(response, 400, { error: 'A valid torrentId is required.' })
+      }
+      const result = await removeTorrentAndData(body.torrentId)
+      return sendJson(response, 200, result)
     }
 
     return sendJson(response, 404, { error: 'Relay endpoint not found.' })

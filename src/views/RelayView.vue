@@ -9,8 +9,10 @@ const torrents = ref([])
 const loading = ref(true)
 const refreshing = ref(false)
 const promoting = ref(false)
+const removing = ref(false)
 const error = ref('')
 const confirmTorrent = ref(null)
+const removeConfirmTorrent = ref(null)
 const toast = ref(null)
 const nowMs = ref(Date.now())
 const torrentSnapshotAtMs = ref(Date.now())
@@ -117,6 +119,55 @@ async function promoteTorrent() {
   }
 }
 
+function openRemoveConfirmation(torrent) {
+  removeConfirmTorrent.value = torrent
+  nextTick(() => focusElement(document.querySelector('[data-remove-modal-action="cancel"]')))
+}
+
+function closeRemoveConfirmation() {
+  const torrentId = removeConfirmTorrent.value?.id
+  removeConfirmTorrent.value = null
+  nextTick(() => focusElement(document.querySelector(`[data-remove-torrent="${torrentId}"]`)))
+}
+
+function removalWarning(torrent) {
+  if (!torrent || torrent.promotionState === 'promoted') return ''
+  if (torrent.promotedCount > 0) {
+    return `Only ${torrent.promotedCount} of ${torrent.files.length} eligible video files have been promoted. Any unpromoted download data will be permanently lost.`
+  }
+  return 'This download has not been promoted. Its movie data will be permanently lost.'
+}
+
+async function removeTorrentData() {
+  const torrent = removeConfirmTorrent.value
+  if (!torrent || removing.value) return
+  removing.value = true
+
+  try {
+    await fetchJson('/api/relay/remove', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': status.value.csrfToken,
+      },
+      body: JSON.stringify({ torrentId: torrent.id }),
+    })
+    const preservedMovies = torrent.promotedCount > 0
+    removeConfirmTorrent.value = null
+    delete selections[torrent.id]
+    await loadData({ quiet: true })
+    showToast(
+      preservedMovies
+        ? 'Torrent and download data removed. Promoted movies remain in Plex.'
+        : 'Torrent and download data removed.',
+    )
+  } catch (requestError) {
+    showToast(requestError.message, 'error')
+  } finally {
+    removing.value = false
+  }
+}
+
 function formatBytes(bytes = 0) {
   if (!bytes) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
@@ -210,7 +261,7 @@ function moveRelayFocus(direction) {
   const actions = visibleElements('[data-relay-action]')
   const modalActions = visibleElements('[data-modal-action]')
 
-  if (confirmTorrent.value) {
+  if (confirmTorrent.value || removeConfirmTorrent.value) {
     const modalIndex = modalActions.indexOf(current)
     if (direction === 'left') focusElement(modalActions[Math.max(0, modalIndex - 1)] || modalActions[0])
     if (direction === 'right') focusElement(modalActions[Math.min(modalActions.length - 1, modalIndex + 1)] || modalActions[0])
@@ -270,7 +321,8 @@ function onKeyDown(event) {
 
   if (isBack) {
     event.preventDefault()
-    if (confirmTorrent.value) closeConfirmation()
+    if (removeConfirmTorrent.value) closeRemoveConfirmation()
+    else if (confirmTorrent.value) closeConfirmation()
     else emit('navigate', 'radar')
     return
   }
@@ -479,16 +531,28 @@ onBeforeUnmount(() => {
                 </template>
               </div>
 
-              <button
-                v-if="torrent.readyCount"
-                class="promote-button"
-                data-relay-action
-                :disabled="!selectedIndexes(torrent.id).length"
-                @click="openConfirmation(torrent)"
-              >
-                Promote selected
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
-              </button>
+              <div class="torrent-actions">
+                <button
+                  v-if="torrent.readyCount"
+                  class="promote-button"
+                  data-relay-action
+                  :disabled="!selectedIndexes(torrent.id).length"
+                  @click="openConfirmation(torrent)"
+                >
+                  Promote selected
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
+                </button>
+                <button
+                  class="remove-button"
+                  data-relay-action
+                  :data-remove-torrent="torrent.id"
+                  type="button"
+                  @click="openRemoveConfirmation(torrent)"
+                >
+                  Remove
+                  <span aria-hidden="true">×</span>
+                </button>
+              </div>
             </div>
           </article>
         </div>
@@ -515,6 +579,29 @@ onBeforeUnmount(() => {
             <button class="promote-button" data-modal-action="confirm" :disabled="promoting" @click="promoteTorrent">
               {{ promoting ? 'Promoting…' : 'Yes, promote' }}
               <svg v-if="!promoting" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
+            </button>
+          </div>
+        </section>
+      </div>
+    </Transition>
+
+    <Transition name="modal">
+      <div v-if="removeConfirmTorrent" class="modal-backdrop" @click.self="closeRemoveConfirmation">
+        <section class="confirm-modal remove-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="remove-confirm-title">
+          <div class="modal-icon danger">×</div>
+          <p class="section-kicker danger-kicker">PERMANENT REMOVAL</p>
+          <h2 id="remove-confirm-title">Remove torrent and data?</h2>
+          <p class="modal-description">Transmission will stop tracking this torrent and permanently delete its downloaded data:</p>
+          <div class="modal-torrent">{{ removeConfirmTorrent.name }}</div>
+          <div v-if="removalWarning(removeConfirmTorrent)" class="modal-warning">
+            <span>!</span>
+            <p>{{ removalWarning(removeConfirmTorrent) }}</p>
+          </div>
+          <p class="modal-footnote"><strong>Promoted movie links under /storage/movies are preserved</strong> and remain available to Plex.</p>
+          <div class="modal-actions">
+            <button class="secondary-button" data-modal-action data-remove-modal-action="cancel" :disabled="removing" @click="closeRemoveConfirmation">Cancel</button>
+            <button class="danger-button" data-modal-action data-remove-modal-action="confirm" :disabled="removing" @click="removeTorrentData">
+              {{ removing ? 'Removing…' : 'Remove torrent + data' }}
             </button>
           </div>
         </section>
