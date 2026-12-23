@@ -74,26 +74,27 @@ export function analyzeAvFit(item) {
   }
 
   const hasAtmos = has(title, /\bATMOS\b/)
-  const hasTrueHd = has(title, /\bTRUE[ ._-]?HD\b/)
+  const hasTrueHd = has(title, /\b(?:TRUE[ ._-]?HD|TRUHD|THD)\b/)
   const hasEac3 = has(title, /\b(?:E[ ._-]?AC[ ._-]?3|DDP(?:\d(?:\.\d)?)?|DD\+)(?=$|[^A-Z0-9])/)
   const hasAc3 = has(title, /\b(?:AC[ ._-]?3|DD(?:\d(?:\.\d)?)?)\b/)
 
-  if (hasAtmos) {
-    score += 22
-    audio = 'Dolby Atmos'
-  }
   if (hasTrueHd) {
-    score += hasAtmos ? 14 : 18
-    if (!audio) audio = 'Dolby TrueHD'
+    score -= 45
+    blocked = true
+    audio = hasAtmos ? 'TrueHD Atmos · Transcode' : 'TrueHD · Transcode'
   } else if (hasEac3) {
+    if (hasAtmos) score += 22
     score += hasAtmos ? 12 : 15
-    if (!audio) audio = 'Dolby Digital Plus'
+    audio = hasAtmos ? 'Dolby Atmos' : 'Dolby Digital Plus'
   } else if (hasAc3) {
     score += 10
-    if (!audio) audio = 'Dolby Digital'
+    audio = 'Dolby Digital'
   } else if (has(title, /\bAAC(?:\d(?:\.\d)?)?\b/)) {
     score += 5
     audio = 'AAC'
+  } else if (hasAtmos) {
+    score += 8
+    audio = 'Dolby Atmos · Codec unknown'
   }
 
   if (has(title, /\b(?:DTS[ ._-]?(?:HD|X)|DTSHD)\b/)) {

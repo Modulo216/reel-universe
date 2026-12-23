@@ -6,7 +6,7 @@ Reel Universe is a LAN-only, TV-first Vue app that combines Reel Radar discovery
 
 - **Radar** is the default landing experience. It loads the private Recommended feed, refreshes it every five minutes while visible, supports category-scoped movie and TV searches, and can send a selected release directly to Transmission. Search results promote up to three title-detected AV matches as Reel Certified; the Recommended feed is never ranked.
 - **Relay** reads completed torrents from the Pi's local Transmission RPC endpoint, inspects their real streams with ffprobe for Reel Verified compatibility, safely hard-links selected video files into `/storage/movies` for Plex, and can remove completed torrents with their download data without deleting promoted movie links.
-- **Reel Verified** is deliberately selective: a file must be 1080p–4K, HEVC or AV1, 10/12-bit, E-AC-3 or TrueHD, 5.1+, no larger than 10 GB, and free of compatibility warnings. Playable files that miss that premium bar remain unbadged.
+- **Reel Verified** is deliberately selective: a file must be 1080p–4K, HEVC or AV1, 10/12-bit, E-AC-3, 5.1+, no larger than 10 GB, and free of compatibility warnings. TrueHD is flagged for review because the LG C4 native Plex app transcodes it instead of passing it through; playable files that miss the premium bar remain unbadged.
 - The views retain distinct green and blue themes while sharing a remote-friendly `Radar | Relay` switcher.
 - Back closes the active modal first, returns from Relay to Radar next, and exits only from Radar's root view.
 

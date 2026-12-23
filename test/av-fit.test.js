@@ -25,6 +25,13 @@ test('does not certify oversized, CAM, or 3D releases', () => {
   assert.equal(analyzeAvFit(release('3d', 'Movie 1080p 3D BluRay x264 AC3', '7 GB')).eligible, false)
 })
 
+test('does not certify TrueHD releases that require native Plex audio transcoding', () => {
+  const result = analyzeAvFit(release('truehd', 'Movie 2160p BluRay DOVI HEVC TrueHD 7.1 Atmos', '8 GB'))
+
+  assert.equal(result.eligible, false)
+  assert.ok(result.signals.includes('TrueHD Atmos · Transcode'))
+})
+
 test('does not mistake HDR10+ for the C4-supported HDR10 format', () => {
   const result = analyzeAvFit(release('hdr10plus', 'Movie 2160p WEB-DL HDR10+ HEVC EAC3', '8 GB'))
   assert.ok(!result.signals.includes('HDR10'))

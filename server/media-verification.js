@@ -108,6 +108,9 @@ export function analyzeProbe(probe, { fileSizeBytes = null } = {}) {
   const audioDefinition = AUDIO_CODECS.get(audio?.codec_name)
   if (!audio) warnings.push('No audio stream was detected.')
   else if (!audioDefinition) warnings.push(`Audio codec ${audio.codec_name || 'unknown'} may require transcoding.`)
+  if (audio?.codec_name === 'truehd') {
+    warnings.push('TrueHD requires audio transcoding in the LG C4 native Plex app.')
+  }
   if (audio?.codec_name === 'dts' && /DTS[ -]?HD|MA|MASTER AUDIO|HIGH RESOLUTION/i.test(audioMetadataText(audio))) {
     warnings.push('DTS-HD is not natively supported by the Sonos profile.')
   }
@@ -122,7 +125,7 @@ export function analyzeProbe(probe, { fileSizeBytes = null } = {}) {
     resolution: Boolean(video && (Number(video.width) >= 1920 || Number(video.height) >= 1080)),
     efficientVideo: ['hevc', 'av1'].includes(video?.codec_name),
     highBitDepth: Boolean(bitDepth),
-    premiumAudio: ['truehd', 'eac3'].includes(audio?.codec_name),
+    premiumAudio: audio?.codec_name === 'eac3',
     surroundAudio: Number(audio?.channels) >= 6,
     preferredSize: Number(fileSizeBytes) > 0 && Number(fileSizeBytes) <= REEL_VERIFIED_MAX_BYTES,
   }

@@ -23,7 +23,7 @@ test('verifies a 4K HEVC HDR10 and E-AC-3 media file', () => {
   assert.equal(result.durationSeconds, 7200.5)
 })
 
-test('detects Dolby Vision and Atmos from actual stream metadata', () => {
+test('flags TrueHD Atmos for native Plex audio transcoding', () => {
   const result = analyzeProbe({
     streams: [
       {
@@ -37,9 +37,12 @@ test('detects Dolby Vision and Atmos from actual stream metadata', () => {
     ],
   }, { fileSizeBytes: 9 * 1024 ** 3 })
 
-  assert.equal(result.state, 'verified')
+  assert.equal(result.state, 'review')
+  assert.equal(result.label, 'Review media')
   assert.equal(result.summary, '4K · HEVC 10-bit · Dolby Vision · TrueHD Atmos 7.1')
   assert.equal(result.audio.atmos, true)
+  assert.equal(result.checks.premiumAudio, false)
+  assert.match(result.warnings[0], /TrueHD requires audio transcoding/)
 })
 
 test('flags unsupported and over-4K streams for review', () => {

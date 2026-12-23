@@ -31,6 +31,22 @@ const IDLE_REFRESH_MS = 60_000
 
 const fastDownloadRefresh = computed(() => needsFastDownloadRefresh(downloads.value))
 const refreshIntervalSeconds = computed(() => (fastDownloadRefresh.value ? FAST_REFRESH_MS : IDLE_REFRESH_MS) / 1000)
+const completedTorrents = computed(() => torrents.value.filter((torrent) => !torrent.removalClearance?.eligible))
+const clearedTorrents = computed(() => torrents.value.filter((torrent) => torrent.removalClearance?.eligible))
+const torrentSections = computed(() => [
+  {
+    id: 'completed',
+    kicker: 'RELAY LIBRARY',
+    title: 'Completed library',
+    torrents: completedTorrents.value,
+  },
+  ...(clearedTorrents.value.length ? [{
+    id: 'cleared',
+    kicker: 'SAFE TO REMOVE',
+    title: 'Reel Cleared',
+    torrents: clearedTorrents.value,
+  }] : []),
+])
 
 const summary = computed(() => ({
   completed: torrents.value.length,
@@ -293,12 +309,27 @@ function formatDownloadRate(rate) {
   return `${formatBytes(rate)}/s`
 }
 
-function stateLabel(torrent) {
-  if (torrent.promotionState === 'promoted') return 'Promoted'
-  if (torrent.promotionState === 'partial') return `${torrent.promotedCount}/${torrent.files.length} promoted`
-  if (torrent.promotionState === 'blocked') return 'Needs attention'
-  if (torrent.promotionState === 'empty') return 'No eligible videos'
-  return 'Ready to promote'
+function relayStatusLabel(torrent) {
+  if (torrent.promotionState === 'promoted') {
+    return torrent.plexSyncState === 'indexed'
+      ? 'Promoted & Plex Synced'
+      : 'Promoted · Waiting for Plex Sync'
+  }
+  if (torrent.promotionState === 'partial') return 'Partially Promoted'
+  if (torrent.promotionState === 'blocked' || torrent.conflictCount) return 'Not Promoted · Needs Attention'
+  if (torrent.promotionState === 'empty') return 'Not Promoted · No Eligible Videos'
+  return 'Not Promoted'
+}
+
+function relayStatusTone(torrent) {
+  if (torrent.promotionState === 'promoted') return torrent.plexSyncState === 'indexed' ? 'synced' : 'waiting'
+  if (torrent.promotionState === 'partial') return 'partial'
+  if (torrent.promotionState === 'blocked' || torrent.conflictCount || torrent.promotionState === 'empty') return 'attention'
+  return 'ready'
+}
+
+function promotedMediaSummary(torrent) {
+  return [...new Set(torrent.files.map((file) => file.verification?.summary).filter(Boolean))].join('  •  ')
 }
 
 function fileStateLabel(file) {
@@ -578,72 +609,89 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <section class="library-section">
-        <div class="library-heading">
-          <h2>Completed library</h2>
+      <div class="relay-library">
+        <section v-if="loading || error" class="library-section" aria-labelledby="library-loading-heading">
+          <div class="library-heading">
+            <div>
+              <p class="section-kicker">RELAY LIBRARY</p>
+              <h2 id="library-loading-heading">Completed library</h2>
+            </div>
+          </div>
 
-        </div>
+          <div v-if="error" class="notice error-notice">
+            <span>!</span>
+            <div><strong>Relay unavailable</strong><p>{{ error }}</p></div>
+            <button data-relay-action @click="loadData()">Try again</button>
+          </div>
 
-        <div v-if="error" class="notice error-notice">
-          <span>!</span>
-          <div><strong>Relay unavailable</strong><p>{{ error }}</p></div>
-          <button data-relay-action @click="loadData()">Try again</button>
-        </div>
+          <div v-if="loading" class="skeleton-list" aria-label="Loading downloads">
+            <div v-for="index in 3" :key="index" class="skeleton-card"><i></i><i></i><i></i></div>
+          </div>
+        </section>
 
-        <div v-if="loading" class="skeleton-list" aria-label="Loading downloads">
-          <div v-for="index in 3" :key="index" class="skeleton-card"><i></i><i></i><i></i></div>
-        </div>
+        <template v-else>
+          <section
+            v-for="section in torrentSections"
+            :key="section.id"
+            class="library-section"
+            :class="`library-section-${section.id}`"
+            :aria-labelledby="`${section.id}-heading`"
+          >
+            <div class="library-heading">
+              <div>
+                <p class="section-kicker">{{ section.kicker }}</p>
+                <h2 :id="`${section.id}-heading`">{{ section.title }}</h2>
+              </div>
+              <span class="library-count" :class="{ cleared: section.id === 'cleared' }">
+                <i></i>
+                {{ section.torrents.length }} torrent{{ section.torrents.length === 1 ? '' : 's' }}
+              </span>
+            </div>
 
-        <div v-else-if="!error && torrents.length" class="torrent-list">
+            <div v-if="section.torrents.length" class="torrent-list">
           <article
-            v-for="torrent in torrents"
+            v-for="torrent in section.torrents"
             :key="torrent.id"
             class="torrent-card"
-            :class="[`state-${torrent.promotionState}`, { 'reel-cleared': torrent.removalClearance?.eligible }]"
+            :class="[`state-${torrent.promotionState}`, { 'compact-promoted': torrent.promotionState === 'promoted', 'reel-cleared': torrent.removalClearance?.eligible }]"
             data-relay-card
             tabindex="0"
           >
-            <div v-if="torrent.promotionState === 'promoted'" class="promoted-watermark" aria-hidden="true">↗</div>
             <ReelVerifiedSeal v-if="torrent.verificationState === 'verified'" />
 
             <div class="torrent-header">
-              <div class="poster-tile" :class="{ complete: torrent.promotionState === 'promoted' }">
-                <svg v-if="torrent.promotionState !== 'promoted'" viewBox="0 0 32 32" aria-hidden="true"><path d="m12 9 11 7-11 7V9Z" /></svg>
-                <span v-else-if="torrent.removalClearance?.eligible">✓</span>
-                <span v-else>↗</span>
-              </div>
-
               <div class="torrent-title-wrap">
                 <div class="torrent-badges">
-                  <span class="state-badge" :class="torrent.promotionState">{{ stateLabel(torrent) }}</span>
-                  <span class="file-count">{{ torrent.files.length }} video{{ torrent.files.length === 1 ? '' : 's' }}</span>
-                  <span
-                    v-if="torrent.removalClearance?.eligible"
-                    class="clearance-check"
-                    role="img"
-                    aria-label="Reel Cleared — safe to remove"
-                    title="Reel Cleared — safe to remove"
-                  >
-                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-9" /></svg>
-                  </span>
+                  <span class="state-badge" :class="relayStatusTone(torrent)">{{ relayStatusLabel(torrent) }}</span>
+                  <span v-if="torrent.promotionState !== 'promoted'" class="file-count">{{ torrent.files.length }} video{{ torrent.files.length === 1 ? '' : 's' }}</span>
                   <span v-if="torrent.verificationState === 'review'" class="verification-badge review">REVIEW MEDIA <b>!</b></span>
                 </div>
                 <h3>{{ torrent.name }}</h3>
-                <p>{{ formatBytes(torrent.totalSize) }} <b>•</b> Finished {{ formatDate(torrent.doneDate) }}</p>
-                <p class="seed-stats">
+                <p class="torrent-meta">
+                  <span>{{ formatBytes(torrent.totalSize) }}</span>
+                  <b>•</b>
+                  <span>Finished {{ formatDate(torrent.doneDate) }}</span>
+                  <b>•</b>
+                  <span class="seed-meta">
                   <span class="seed-indicator" :class="{ active: torrent.status === 6 }"></span>
                   {{ torrent.status === 6 ? 'Seeding' : 'Seeded' }} {{ formatDuration(liveSeedingSeconds(torrent)) }}
+                  </span>
                   <b>•</b> Ratio {{ formatRatio(torrent.uploadRatio) }}
                   <b>•</b> {{ formatBytes(torrent.uploadedEver) }} uploaded
                 </p>
               </div>
-
-              <div class="completion-orbit" :class="{ promoted: torrent.promotionState === 'promoted' }">
-                <span>{{ torrent.removalClearance?.eligible ? '✓' : (torrent.promotionState === 'promoted' ? '↗' : '100%') }}</span>
-              </div>
             </div>
 
-            <div v-if="torrent.files.length" class="file-list">
+            <div
+              v-if="torrent.promotionState === 'promoted' && promotedMediaSummary(torrent)"
+              class="promoted-media-details"
+              :class="torrent.verificationState"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM8 3v3m8-3v3M8 18v3m8-3v3" /></svg>
+              <span>{{ promotedMediaSummary(torrent) }}</span>
+            </div>
+
+            <div v-if="torrent.promotionState !== 'promoted' && torrent.files.length" class="file-list">
               <button
                 v-for="file in torrent.files"
                 :key="file.index"
@@ -671,31 +719,12 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
-            <div v-else class="no-video-note">No video files over 300 MB were found in this torrent.</div>
+            <div v-else-if="torrent.promotionState !== 'promoted'" class="no-video-note">No video files over 300 MB were found in this torrent.</div>
 
-            <div class="torrent-footer">
-              <div class="footer-message">
-                <template v-if="torrent.promotionState === 'promoted'">
-                  <template v-if="torrent.plexSyncState === 'indexed'">
-                    <span class="plex-disc">✓</span>
-                    <p><strong>Synced with Plex</strong><small>Hard link verified and indexed</small></p>
-                  </template>
-                  <template v-else>
-                    <span class="link-disc">↗</span>
-                    <p>
-                      <strong>Linked to movies folder</strong>
-                      <small>{{ status?.plex?.online ? 'Waiting for Plex auto-scan' : 'Plex verification unavailable' }}</small>
-                    </p>
-                  </template>
-                </template>
-                <template v-else-if="torrent.conflictCount">
-                  <span class="warning-disc">!</span>
-                  <p><strong>{{ torrent.conflictCount }} filename conflict{{ torrent.conflictCount === 1 ? '' : 's' }}</strong><small>Existing movies will never be overwritten</small></p>
-                </template>
-                <template v-else>
-                  <span class="pulse-disc"></span>
-                  <p><strong>{{ selectedIndexes(torrent.id).length }} selected</strong><small>Hard links use no extra disk space</small></p>
-                </template>
+            <div class="torrent-footer" :class="{ compact: torrent.promotionState === 'promoted' }">
+              <div v-if="torrent.promotionState !== 'promoted'" class="footer-message">
+                <span class="pulse-disc"></span>
+                <p><strong>{{ selectedIndexes(torrent.id).length }} selected</strong><small>Hard links use no extra disk space</small></p>
               </div>
 
               <div class="torrent-actions">
@@ -725,12 +754,14 @@ onBeforeUnmount(() => {
           </article>
         </div>
 
-        <div v-else-if="!error" class="empty-state">
-          <div class="empty-orbit"><span>✓</span></div>
-          <h3>{{ downloads.length ? 'Nothing ready to relay yet' : 'Nothing waiting in the wings' }}</h3>
-          <p>{{ downloads.length ? 'Active downloads will move here automatically when complete.' : 'Completed downloads will appear here automatically.' }}</p>
-        </div>
-      </section>
+            <div v-else-if="section.id === 'completed'" class="empty-state">
+              <div class="empty-orbit"><span>✓</span></div>
+              <h3>{{ clearedTorrents.length ? 'Completed library is clear' : (downloads.length ? 'Nothing ready to relay yet' : 'Nothing waiting in the wings') }}</h3>
+              <p>{{ clearedTorrents.length ? 'Seeded releases that are safe to remove are grouped below.' : (downloads.length ? 'Active downloads will move here automatically when complete.' : 'Completed downloads will appear here automatically.') }}</p>
+            </div>
+          </section>
+        </template>
+      </div>
     </main>
 
     <Transition name="modal">
