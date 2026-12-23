@@ -1,4 +1,5 @@
 import { transmissionRpc } from './relay.js'
+import { findMovieLibraryMatches } from './movie-library.js'
 
 const DOWNLOAD_DIR = '/storage/torrents/complete'
 const MAX_TORRENT_BYTES = 10 * 1024 * 1024
@@ -46,7 +47,22 @@ export async function downloadTorrentMetainfo(sourceUrl, { fetchImpl = fetch } =
   return buffer.toString('base64')
 }
 
-export async function addRadarTorrent(source, { fetchImpl = fetch, rpc = transmissionRpc } = {}) {
+export async function addRadarTorrent(source, {
+  allowLibraryDuplicate = false,
+  findMatches = findMovieLibraryMatches,
+  fetchImpl = fetch,
+  rpc = transmissionRpc,
+} = {}) {
+  if (!allowLibraryDuplicate) {
+    let matches
+    try {
+      matches = await findMatches(source.title)
+    } catch {
+      throw httpError('The movies folder could not be checked. Make sure the storage drive is available and try again.', 503)
+    }
+    if (matches.length) return { status: 'library-match', matches }
+  }
+
   const metainfo = await downloadTorrentMetainfo(source.sourceUrl, { fetchImpl })
   const result = await rpc('torrent-add', {
     metainfo,

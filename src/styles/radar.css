@@ -860,6 +860,46 @@ button:focus {
   cursor: default;
 }
 
+.library-warning {
+  max-height: 85vh;
+  overflow: auto;
+}
+
+.library-warning h2 {
+  margin-bottom: 16px;
+  color: #ffcf82;
+}
+
+.library-warning p,
+.library-warning ul {
+  font-size: clamp(18px, 2vw, 26px);
+  line-height: 1.45;
+}
+
+.library-warning ul {
+  padding-inline-start: 1.4em;
+  overflow-wrap: anywhere;
+}
+
+.library-warning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 16px;
+  margin-top: 28px;
+}
+
+.library-warning-actions .transmission-button {
+  min-width: 150px;
+}
+
+.library-cancel {
+  border: 1px solid var(--line);
+  color: #e9f6f2;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+}
+
 .radar-toast {
   position: fixed;
   z-index: 40;

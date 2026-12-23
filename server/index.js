@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { rankAvFitResults } from './av-fit.js'
 import { buildFeedUrl, parseRssFeed, validateRecommendedFeedUrl } from './feed.js'
 import { addRadarTorrent } from './radar-transmission.js'
-import { handleRelayApi } from './relay.js'
+import { handleRelayApi, startAutoPromotion } from './relay.js'
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DIST_DIR = path.join(PROJECT_ROOT, 'dist')
@@ -259,7 +259,9 @@ async function handleRequest(request, response) {
         return
       }
 
-      sendJson(response, 200, await addRadarTorrent(source))
+      sendJson(response, 200, await addRadarTorrent(source, {
+        allowLibraryDuplicate: body.allowLibraryDuplicate === true,
+      }))
       return
     }
 
@@ -283,4 +285,5 @@ const server = createServer(handleRequest)
 server.listen(PORT, HOST, () => {
   console.log(`Reel Universe listening on http://${HOST}:${PORT}`)
   console.log(`Feed credentials loaded from ${CONFIG_PATH.replace(homedir(), '~')}`)
+  startAutoPromotion()
 })

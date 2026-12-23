@@ -13,6 +13,7 @@ const loading = ref(true)
 const refreshing = ref(false)
 const promoting = ref(false)
 const removing = ref(false)
+const playingAkiraPoc = ref(false)
 const error = ref('')
 const confirmTorrent = ref(null)
 const removeConfirmTorrent = ref(null)
@@ -71,6 +72,22 @@ async function fetchJson(url, options) {
   const payload = await response.json().catch(() => ({}))
   if (!response.ok && response.status !== 207) throw new Error(payload.error || `Request failed (${response.status})`)
   return payload
+}
+
+async function playAkiraPoc() {
+  if (playingAkiraPoc.value) return
+  playingAkiraPoc.value = true
+  try {
+    await fetchJson('/api/relay/play-akira-poc', {
+      method: 'POST',
+      headers: { 'X-CSRF-Token': status.value?.csrfToken || '' },
+    })
+    showToast('Akira playback started in the native Plex app.')
+  } catch (requestError) {
+    showToast(requestError.message, 'error')
+  } finally {
+    playingAkiraPoc.value = false
+  }
 }
 
 function syncSelections() {
@@ -372,6 +389,7 @@ function moveRelayFocus(direction) {
   const radarNav = document.querySelector('[data-view-nav="radar"]')
   const relayNav = document.querySelector('[data-view-nav="relay"]')
   const refreshButton = document.querySelector('.refresh-button:not(:disabled)')
+  const pocButton = document.querySelector('[data-play-akira-poc]:not(:disabled)')
   const cards = visibleElements('[data-download-card], [data-relay-card]')
   const actions = visibleElements('[data-relay-action]')
   const modalActions = visibleElements('[data-modal-action]')
@@ -398,19 +416,27 @@ function moveRelayFocus(direction) {
     if (direction === 'left') focusElement(radarNav)
     if (direction === 'right') focusElement(relayNav)
     if (direction === 'up') focusElement(refreshButton)
-    if (direction === 'down') focusElement(cards[0] || actions[0] || refreshButton)
+    if (direction === 'down') focusElement(pocButton || cards[0] || actions[0] || refreshButton)
     return
   }
 
   if (current === refreshButton) {
     if (direction === 'up') focusElement(relayNav)
+    if (direction === 'down') focusElement(pocButton || cards[0] || actions[0])
+    return
+  }
+
+  if (current === pocButton) {
+    if (direction === 'up') focusElement(relayNav)
     if (direction === 'down') focusElement(cards[0] || actions[0])
+    if (direction === 'left') focusElement(radarNav)
+    if (direction === 'right') focusElement(refreshButton || relayNav)
     return
   }
 
   const cardIndex = cards.indexOf(current)
   if (cardIndex !== -1) {
-    if (direction === 'up') focusElement(cardIndex === 0 ? relayNav : cards[cardIndex - 1])
+    if (direction === 'up') focusElement(cardIndex === 0 ? (pocButton || relayNav) : cards[cardIndex - 1])
     if (direction === 'down') focusElement(cards[Math.min(cards.length - 1, cardIndex + 1)])
     if (direction === 'left') focusElement(relayNav)
     if (direction === 'right') {
@@ -519,6 +545,19 @@ onBeforeUnmount(() => {
         <time>{{ formatClock(new Date(nowMs)) }}</time>
       </div>
     </header>
+
+    <section class="plex-poc-strip" aria-label="Temporary Play in Plex proof of concept">
+      <button
+        class="plex-poc-button"
+        data-play-akira-poc
+        type="button"
+        :disabled="playingAkiraPoc || !status"
+        @click="playAkiraPoc"
+      >
+        <span aria-hidden="true">▶</span>
+        {{ playingAkiraPoc ? 'Launching Plex…' : 'Play Akira (POC)' }}
+      </button>
+    </section>
 
     <main>
       <section class="relay-overview">

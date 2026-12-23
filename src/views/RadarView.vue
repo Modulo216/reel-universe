@@ -10,6 +10,7 @@ const items = ref([])
 const searchInput = ref('')
 const activeQuery = ref('')
 const selectedItem = ref(null)
+const libraryMatches = ref([])
 const loading = ref(true)
 const refreshing = ref(false)
 const error = ref('')
@@ -143,11 +144,13 @@ function showToast(message, tone = 'success', duration = 7000) {
 }
 
 function openDetails(item) {
+  libraryMatches.value = []
   selectedItem.value = item
   nextTick(() => document.querySelector('.detail-close')?.focus())
 }
 
 function closeDetails() {
+  libraryMatches.value = []
   selectedItem.value = null
   nextTick(() => document.querySelector(`[data-item-id="${CSS.escape(selectedItemId.value || '')}"]`)?.focus())
 }
@@ -159,12 +162,14 @@ function rememberAndOpen(item) {
   openDetails(item)
 }
 
-async function addToTransmission() {
+async function addToTransmission(allowLibraryDuplicate = false) {
   if (!selectedItem.value || addingToTransmission.value) return
   const item = selectedItem.value
   addingToTransmission.value = true
-  closeDetails()
-  showToast('Sending the selected release to Transmission on the Pi…', 'pending', 0)
+  if (allowLibraryDuplicate) {
+    closeDetails()
+    showToast('Sending the selected release to Transmission on the Pi…', 'pending', 0)
+  }
 
   try {
     const response = await fetch('/api/radar/transmission', {
@@ -173,11 +178,21 @@ async function addToTransmission() {
         'Content-Type': 'application/json',
         'X-CSRF-Token': csrfToken.value,
       },
-      body: JSON.stringify({ itemId: item.id }),
+      body: JSON.stringify({ itemId: item.id, allowLibraryDuplicate }),
     })
     const payload = await response.json().catch(() => ({}))
     if (!response.ok) throw new Error(payload.error || 'Transmission could not add this release.')
 
+    if (payload.status === 'library-match') {
+      if (selectedItem.value === item) {
+        libraryMatches.value = payload.matches
+        await nextTick()
+        visibleElement('[data-library-cancel]')?.focus()
+      }
+      return
+    }
+
+    if (selectedItem.value === item) closeDetails()
     if (payload.status === 'duplicate') {
       showToast('This release is already in the Transmission queue.', 'duplicate')
     } else {
@@ -185,6 +200,7 @@ async function addToTransmission() {
     }
   } catch (handoffError) {
     showToast(handoffError.message || 'Transmission could not add this release.', 'error')
+    if (selectedItem.value === item) nextTick(() => visibleElement('.transmission-button')?.focus())
   } finally {
     addingToTransmission.value = false
   }
@@ -227,6 +243,15 @@ function cardColumns() {
 function moveFocus(direction) {
   if (selectedItem.value) {
     const current = document.activeElement
+    if (libraryMatches.value.length) {
+      const cancel = visibleElement('[data-library-cancel]')
+      const confirm = visibleElement('[data-library-confirm]:not(:disabled)')
+      if (direction === 'left' || direction === 'up') focusElement(cancel)
+      else if (current === cancel) focusElement(confirm)
+      else if (current !== confirm) focusElement(cancel)
+      return
+    }
+
     const closeButton = visibleElement('.detail-close')
     const handoffButton = visibleElement('.transmission-button:not(:disabled)')
     if (current === closeButton && (direction === 'down' || direction === 'left')) focusElement(handoffButton)
@@ -508,7 +533,18 @@ onBeforeUnmount(() => {
 
     <div v-if="selectedItem" class="modal-backdrop" role="presentation" @click.self="closeDetails">
       <section class="detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-title">
-        <div class="detail-content">
+        <div v-if="libraryMatches.length" class="detail-content library-warning">
+          <h2 id="detail-title">Possible duplicate</h2>
+          <p>These titles in your movie library look similar to this release.</p>
+          <ul>
+            <li v-for="match in libraryMatches" :key="match">{{ match }}</li>
+          </ul>
+          <div class="library-warning-actions">
+            <button class="transmission-button library-cancel" data-library-cancel type="button" @click="closeDetails">Cancel</button>
+            <button class="transmission-button" data-library-confirm type="button" :disabled="addingToTransmission" @click="addToTransmission(true)">Add anyway</button>
+          </div>
+        </div>
+        <div v-else class="detail-content">
           <div class="detail-topline">
             <div class="detail-tags">
               <span class="category-pill">{{ selectedItem.category }}</span>
@@ -539,9 +575,9 @@ onBeforeUnmount(() => {
               data-focusable
               type="button"
               :disabled="addingToTransmission"
-              @click="addToTransmission"
+              @click="addToTransmission()"
             >
-              Add to Transmission
+              {{ addingToTransmission ? 'Checking library…' : 'Add to Transmission' }}
               <span aria-hidden="true">↗</span>
             </button>
           </div>

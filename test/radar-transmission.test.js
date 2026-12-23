@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { findMovieLibraryMatches } from '../server/movie-library.js'
 import { addRadarTorrent, downloadTorrentMetainfo } from '../server/radar-transmission.js'
 
 const source = {
@@ -37,6 +38,7 @@ test('rejects torrent sources outside IPTorrents', async () => {
 test('adds metainfo to Transmission with the configured destination and starts it', async () => {
   let rpcCall
   const result = await addRadarTorrent(source, {
+    findMatches: async () => [],
     fetchImpl: async () => torrentResponse(),
     rpc: async (method, args) => {
       rpcCall = { method, args }
@@ -58,6 +60,7 @@ test('adds metainfo to Transmission with the configured destination and starts i
 
 test('reports duplicate torrents without treating them as an error', async () => {
   const result = await addRadarTorrent(source, {
+    findMatches: async () => [],
     fetchImpl: async () => torrentResponse(),
     rpc: async () => ({
       'torrent-duplicate': { id: 7, name: source.title, hashString: 'duplicate' },
@@ -65,4 +68,56 @@ test('reports duplicate torrents without treating them as an error', async () =>
   })
   assert.equal(result.status, 'duplicate')
   assert.equal(result.torrent.id, 7)
+})
+
+test('checks the library before downloading metainfo or contacting Transmission', async () => {
+  const result = await addRadarTorrent(source, {
+    findMatches: async (title) => {
+      assert.equal(title, source.title)
+      return ['Example Release (2025)']
+    },
+    fetchImpl: () => assert.fail('Downloaded metainfo before confirmation'),
+    rpc: () => assert.fail('Contacted Transmission before confirmation'),
+  })
+  assert.deepEqual(result, { status: 'library-match', matches: ['Example Release (2025)'] })
+})
+
+test('adds the release when the user explicitly confirms a possible duplicate', async () => {
+  const result = await addRadarTorrent(source, {
+    allowLibraryDuplicate: true,
+    findMatches: () => assert.fail('Repeated the library scan after confirmation'),
+    fetchImpl: async () => torrentResponse(),
+    rpc: async () => ({ 'torrent-added': { id: 42 } }),
+  })
+  assert.equal(result.status, 'added')
+})
+
+test('does not add a release when the library check fails', async () => {
+  await assert.rejects(addRadarTorrent(source, {
+    findMatches: async () => { throw new Error('read failed') },
+    fetchImpl: () => assert.fail('Downloaded metainfo without checking the library'),
+    rpc: () => assert.fail('Contacted Transmission without checking the library'),
+  }), { statusCode: 503 })
+})
+
+test('finds similar library titles across release naming and nested folders', async () => {
+  const listing = {
+    '/movies': [
+      ['Spíder-Man: No Way Home (2021)', true],
+      ['Spider-Man No Way Home 2012 1080p.mkv', false],
+      ['Spider-Man No Way Home 2.mkv', false],
+      ['Spider-Man No Way Home-trailer.mp4', false],
+      ['Spider-Man No Way Home Extended Cut.mkv', false],
+    ],
+    '/movies/Spíder-Man: No Way Home (2021)': [['movie.mp4', false]],
+  }
+  const result = await findMovieLibraryMatches('SpiderMan.No.Way.Home.2021.2160p.BluRay', {
+    movieDir: '/movies',
+    readDirectory: async (directory) => listing[directory].map(([name, isFolder]) => ({
+      name,
+      isDirectory: () => isFolder,
+      isFile: () => !isFolder,
+    })),
+  })
+  assert.deepEqual(new Set(result), new Set(['Spíder-Man: No Way Home (2021)', 'Spider-Man No Way Home Extended Cut']))
 })
