@@ -1,0 +1,156 @@
+const MAX_PREFERRED_GB = 10
+const MIN_CERTIFIED_SCORE = 55
+const CERTIFIED_LIMIT = 3
+
+function has(value, pattern) {
+  return pattern.test(value)
+}
+
+export function sizeInGigabytes(value) {
+  const match = String(value || '').trim().match(/([\d.]+)\s*(KB|MB|GB|TB)\b/i)
+  if (!match) return null
+
+  const amount = Number.parseFloat(match[1])
+  if (!Number.isFinite(amount) || amount <= 0) return null
+
+  return amount * {
+    KB: 1 / (1024 * 1024),
+    MB: 1 / 1024,
+    GB: 1,
+    TB: 1024,
+  }[match[2].toUpperCase()]
+}
+
+export function analyzeAvFit(item) {
+  const title = String(item.title || '').toUpperCase()
+  const sizeGb = sizeInGigabytes(item.size)
+  let score = 0
+  let blocked = false
+  let resolution = ''
+  let video = ''
+  let picture = ''
+  let audio = ''
+
+  if (has(title, /\b(?:2160P|4K|UHD)\b/)) {
+    score += 30
+    resolution = '4K'
+  } else if (has(title, /\b1080P\b/)) {
+    score += 22
+    resolution = '1080p'
+  } else if (has(title, /\b720P\b/)) {
+    score += 10
+    resolution = '720p'
+  } else if (has(title, /\b(?:480P|SD)\b/)) {
+    score -= 10
+  }
+
+  if (has(title, /\b(?:X265|H[ ._-]?265|HEVC)\b/)) {
+    score += 22
+    video = 'HEVC'
+  } else if (has(title, /\bAV1\b/)) {
+    score += 20
+    video = 'AV1'
+  } else if (has(title, /\b(?:X264|H[ ._-]?264|AVC)\b/)) {
+    score += 14
+    video = 'H.264'
+  } else if (has(title, /\b(?:XVID|DIVX)\b/)) {
+    score -= 25
+  }
+
+  if (has(title, /\b(?:DOLBY[ ._-]?VISION|DOVI|DV)\b/)) {
+    score += 14
+    picture = 'Dolby Vision'
+  } else if (has(title, /\bHDR10\+/)) {
+    score -= 3
+  } else if (has(title, /\bHDR10(?!\+)\b/)) {
+    score += 10
+    picture = 'HDR10'
+  } else if (has(title, /\bHDR\b/)) {
+    score += 7
+    picture = 'HDR'
+  } else if (has(title, /\bHLG\b/)) {
+    score += 6
+    picture = 'HLG'
+  }
+
+  const hasAtmos = has(title, /\bATMOS\b/)
+  const hasTrueHd = has(title, /\bTRUE[ ._-]?HD\b/)
+  const hasEac3 = has(title, /\b(?:E[ ._-]?AC[ ._-]?3|DDP(?:\d(?:\.\d)?)?|DD\+)(?=$|[^A-Z0-9])/)
+  const hasAc3 = has(title, /\b(?:AC[ ._-]?3|DD(?:\d(?:\.\d)?)?)\b/)
+
+  if (hasAtmos) {
+    score += 22
+    audio = 'Dolby Atmos'
+  }
+  if (hasTrueHd) {
+    score += hasAtmos ? 14 : 18
+    if (!audio) audio = 'Dolby TrueHD'
+  } else if (hasEac3) {
+    score += hasAtmos ? 12 : 15
+    if (!audio) audio = 'Dolby Digital Plus'
+  } else if (hasAc3) {
+    score += 10
+    if (!audio) audio = 'Dolby Digital'
+  } else if (has(title, /\bAAC(?:\d(?:\.\d)?)?\b/)) {
+    score += 5
+    audio = 'AAC'
+  }
+
+  if (has(title, /\b(?:DTS[ ._-]?(?:HD|X)|DTSHD)\b/)) {
+    score -= 12
+  } else if (has(title, /\bDTS\b/)) {
+    score += 2
+    if (!audio) audio = 'DTS'
+  }
+
+  if (has(title, /\bWEB[ ._-]?DL\b/)) score += 18
+  else if (has(title, /\bWEB[ ._-]?RIP\b/)) score += 12
+  else if (has(title, /\bREMUX\b/)) score += 10
+  else if (has(title, /\b(?:BLU[ ._-]?RAY|BD[ ._-]?RIP|BDRIP)\b/)) score += 9
+  else if (has(title, /\bHDTV\b/)) score += 4
+
+  if (has(title, /\b(?:CAM|HDCAM|TELESYNC|TELECINE|HDTS|SCREENER|SCR)\b/)) {
+    score -= 65
+    blocked = true
+  }
+  if (has(title, /\b3D\b/)) {
+    score -= 50
+    blocked = true
+  }
+  if (has(title, /\bPACKS?\b/)) score -= 8
+
+  if (sizeGb !== null && sizeGb <= MAX_PREFERRED_GB) score += 30
+  else if (sizeGb !== null && sizeGb <= 12) score += 8
+  else if (sizeGb !== null && sizeGb <= 20) score -= 8
+  else if (sizeGb !== null) score -= 25
+
+  const signals = [resolution, video, picture, audio, sizeGb !== null && sizeGb <= MAX_PREFERRED_GB ? 'Under 10 GB' : ''].filter(Boolean)
+  const eligible = !blocked
+    && sizeGb !== null
+    && sizeGb <= MAX_PREFERRED_GB
+    && Boolean(resolution)
+    && score >= MIN_CERTIFIED_SCORE
+
+  return { eligible, score, signals, sizeGb }
+}
+
+export function rankAvFitResults(items) {
+  const analyzed = items.map((item, index) => ({ item, index, analysis: analyzeAvFit(item) }))
+  const certified = analyzed
+    .filter(({ analysis }) => analysis.eligible)
+    .sort((left, right) => right.analysis.score - left.analysis.score
+      || Number(right.item.seeders || 0) - Number(left.item.seeders || 0)
+      || left.index - right.index)
+    .slice(0, CERTIFIED_LIMIT)
+
+  const ranks = new Map(certified.map((entry, index) => [entry.item.id, {
+    rank: index + 1,
+    label: 'Reel Certified',
+    signals: entry.analysis.signals,
+  }]))
+
+  return [
+    ...certified.map(({ item }) => ({ ...item, avFit: ranks.get(item.id) })),
+    ...analyzed.filter(({ item }) => !ranks.has(item.id)).map(({ item }) => item),
+  ]
+}

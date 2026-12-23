@@ -413,7 +413,7 @@ onBeforeUnmount(() => {
             Hand-picked releases from your Recommended feed
           </p>
           <p v-else class="feed-caption">
-            Searching your saved movie and TV categories
+            Reel Certified puts the strongest title-detected matches for your C4 + Arc Ultra first
           </p>
         </div>
 
@@ -465,6 +465,7 @@ onBeforeUnmount(() => {
           :data-item-id="item.id"
           :data-card-index="index"
           class="release-card"
+          :class="item.avFit ? ['reel-certified', `certified-rank-${item.avFit.rank}`] : []"
           data-focusable
           type="button"
           @click="rememberAndOpen(item)"
@@ -472,6 +473,9 @@ onBeforeUnmount(() => {
           <div class="card-glow"></div>
           <div class="card-topline">
             <span class="category-pill">{{ item.category }}</span>
+            <span v-if="item.avFit" class="certified-badge">
+              REEL CERTIFIED <b>#{{ item.avFit.rank }}</b>
+            </span>
           </div>
           <h3>{{ item.title }}</h3>
           <div class="card-meta">
@@ -479,7 +483,8 @@ onBeforeUnmount(() => {
             <span class="seed-count"><i></i>{{ item.seeders }} seeds</span>
           </div>
           <div class="card-footer">
-            <span>{{ item.publishedLabel }}</span>
+            <span v-if="item.avFit" class="fit-summary">{{ item.avFit.signals.slice(0, 3).join(' · ') }}</span>
+            <span v-else>{{ item.publishedLabel }}</span>
             <span class="details-cue">DETAILS <b>›</b></span>
           </div>
         </button>
@@ -490,7 +495,12 @@ onBeforeUnmount(() => {
       <section class="detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-title">
         <div class="detail-content">
           <div class="detail-topline">
-            <span class="category-pill">{{ selectedItem.category }}</span>
+            <div class="detail-tags">
+              <span class="category-pill">{{ selectedItem.category }}</span>
+              <span v-if="selectedItem.avFit" class="certified-badge">
+                REEL CERTIFIED <b>#{{ selectedItem.avFit.rank }}</b>
+              </span>
+            </div>
             <button class="detail-close" data-focusable type="button" aria-label="Close details" @click="closeDetails">×</button>
           </div>
           <p class="section-kicker">RELEASE DETAILS</p>

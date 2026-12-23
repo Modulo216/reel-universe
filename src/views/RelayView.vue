@@ -317,8 +317,8 @@ onBeforeUnmount(() => {
           <svg viewBox="0 0 32 32" aria-hidden="true"><path d="m12 9 11 7-11 7V9Z" /></svg>
         </span>
         <span>
-          <strong>Reel Relay</strong>
           <small>Transmission → Movies</small>
+          <strong>Reel Relay</strong>
         </span>
       </div>
 

@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { rankAvFitResults } from './av-fit.js'
 import { buildFeedUrl, parseRssFeed, validateRecommendedFeedUrl } from './feed.js'
 import { addRadarTorrent } from './radar-transmission.js'
 import { handleRelayApi } from './relay.js'
@@ -132,7 +133,7 @@ async function getFeed(query) {
     query,
     fetchedAt: new Date().toISOString(),
     lastBuildDate: feed.lastBuildDate,
-    items,
+    items: query ? rankAvFitResults(items) : items,
   }
   if (cache.size >= 100 && !cache.has(key)) cache.delete(cache.keys().next().value)
   cache.set(key, { cachedAt: Date.now(), payload, sources })
@@ -230,7 +231,7 @@ async function handleRequest(request, response) {
 
     if (request.method === 'GET' && url.pathname === '/api/status') {
       await readConfiguredFeedUrl()
-      sendJson(response, 200, { status: 'ok', app: 'Reel Universe', version: '2.1.0', feedConfigured: true })
+      sendJson(response, 200, { status: 'ok', app: 'Reel Universe', version: '2.2.0', feedConfigured: true })
       return
     }
 

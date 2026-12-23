@@ -4,7 +4,7 @@ Reel Universe is a LAN-only, TV-first Vue app that combines Reel Radar discovery
 
 ## Views
 
-- **Radar** is the default landing experience. It loads the private Recommended feed, refreshes it every five minutes while visible, supports category-scoped movie and TV searches, and can send a selected release directly to Transmission.
+- **Radar** is the default landing experience. It loads the private Recommended feed, refreshes it every five minutes while visible, supports category-scoped movie and TV searches, and can send a selected release directly to Transmission. Search results promote up to three title-detected AV matches as Reel Certified; the Recommended feed is never ranked.
 - **Relay** reads completed torrents from the Pi's local Transmission RPC endpoint and safely hard-links selected video files into `/storage/movies` for Plex.
 - The views retain distinct green and blue themes while sharing a remote-friendly `Radar | Relay` switcher.
 - Back closes the active modal first, returns from Relay to Radar next, and exits only from Radar's root view.
@@ -25,13 +25,12 @@ The standalone Reel Radar V1 MVP remains available at Git tag `v1.0.0`.
 These are intentionally outside the frozen V1 scope:
 
 - Add selectable, server-normalized filters for file size, resolution, video codec, audio codec, and potentially source type.
-- On search results only, identify, highlight, and promote releases that are a strong fit for the current AV setup. Do not apply this treatment to the default Recommended feed.
-- The initial AV-fit profile is an LG OLED77C4AUA (C4), a Sonos Arc Ultra 2, and a preference for releases under 10 GB. Final compatibility and ranking rules still need to be designed before implementation.
 
 ## Layout
 
 - `src/views/` — independently themed Radar and Relay interfaces
 - `src/components/` — shared TV navigation
+- `server/av-fit.js` — title-based Reel Certified analysis and search ranking
 - `server/feed.js` — RSS validation, search URL construction, and parsing
 - `server/radar-transmission.js` — private torrent download and Transmission handoff
 - `server/relay.js` — Transmission, Plex, and hard-link promotion integration
@@ -59,7 +58,7 @@ The `webos/` directory is a hosted web app that redirects to the Pi. Package and
 
 ```bash
 ares-package ./webos -o ./packages
-ares-install -d <TV_DEVICE_NAME> ./packages/com.shadey216.reelradar_2.1.0_all.ipk
+ares-install -d <TV_DEVICE_NAME> ./packages/com.shadey216.reelradar_2.2.0_all.ipk
 ares-launch -d <TV_DEVICE_NAME> com.shadey216.reelradar
 ```
 
