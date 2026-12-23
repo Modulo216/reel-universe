@@ -456,13 +456,15 @@ main {
 
 [data-relay-action]:focus,
 .refresh-button:focus,
-[data-modal-action]:focus {
+[data-modal-action]:focus,
+[data-modal-close]:focus {
   outline: 4px solid rgba(98, 231, 255, 0.48);
   outline-offset: 4px;
 }
 
 .remove-button:focus,
-.danger-button:focus {
+.danger-button:focus,
+.modal-close-button:focus {
   outline-color: rgba(255, 123, 145, 0.62);
 }
 
@@ -645,7 +647,8 @@ main {
 }
 
 .state-badge,
-.file-count {
+.file-count,
+.verification-badge {
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.04em;
@@ -681,6 +684,29 @@ main {
 
 .file-count {
   color: #8da3b5;
+}
+
+.verification-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1px solid rgba(103, 239, 167, 0.3);
+  border-radius: 8px;
+  color: var(--green);
+  background:
+    radial-gradient(circle at 0 50%, transparent 0 3px, rgba(103, 239, 167, 0.11) 3.5px),
+    rgba(103, 239, 167, 0.07);
+}
+
+.verification-badge b {
+  font-size: 1.15em;
+}
+
+.verification-badge.review {
+  border-color: rgba(255, 203, 107, 0.28);
+  color: var(--amber);
+  background: rgba(255, 203, 107, 0.07);
 }
 
 .torrent-title-wrap h3 {
@@ -863,6 +889,18 @@ main {
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.file-copy small.verification-summary.verified {
+  color: #83dcb0;
+}
+
+.file-copy small.verification-summary.review {
+  color: var(--amber);
+}
+
+.file-copy small.verification-summary.unavailable {
+  color: #758ca0;
 }
 
 .file-meta {
@@ -1239,6 +1277,17 @@ main {
   font-size: 32px;
 }
 
+.modal-close-button {
+  padding: 0;
+  cursor: pointer;
+}
+
+.modal-close-button:hover {
+  border-color: rgba(255, 123, 145, 0.55);
+  color: #ffb5c1;
+  background: rgba(255, 123, 145, 0.14);
+}
+
 .danger-kicker {
   color: var(--red);
 }
@@ -1419,7 +1468,8 @@ main {
   }
 
   .state-badge,
-  .file-count {
+  .file-count,
+  .verification-badge {
     font-size: 16px;
   }
 

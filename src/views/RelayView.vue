@@ -260,9 +260,15 @@ function moveRelayFocus(direction) {
   const cards = visibleElements('[data-relay-card]')
   const actions = visibleElements('[data-relay-action]')
   const modalActions = visibleElements('[data-modal-action]')
+  const modalClose = visibleElements('[data-modal-close]')[0]
 
   if (confirmTorrent.value || removeConfirmTorrent.value) {
+    if (current === modalClose) {
+      if (direction === 'down') focusElement(modalActions[0])
+      return
+    }
     const modalIndex = modalActions.indexOf(current)
+    if (direction === 'up' && modalClose) focusElement(modalClose)
     if (direction === 'left') focusElement(modalActions[Math.max(0, modalIndex - 1)] || modalActions[0])
     if (direction === 'right') focusElement(modalActions[Math.min(modalActions.length - 1, modalIndex + 1)] || modalActions[0])
     return
@@ -324,6 +330,12 @@ function onKeyDown(event) {
     if (removeConfirmTorrent.value) closeRemoveConfirmation()
     else if (confirmTorrent.value) closeConfirmation()
     else emit('navigate', 'radar')
+    return
+  }
+
+  if (code === 13 && document.activeElement?.matches?.('[data-modal-close]')) {
+    event.preventDefault()
+    closeRemoveConfirmation()
     return
   }
 
@@ -461,6 +473,8 @@ onBeforeUnmount(() => {
                 <div class="torrent-badges">
                   <span class="state-badge" :class="torrent.promotionState">{{ stateLabel(torrent) }}</span>
                   <span class="file-count">{{ torrent.files.length }} video{{ torrent.files.length === 1 ? '' : 's' }}</span>
+                  <span v-if="torrent.verificationState === 'verified'" class="verification-badge verified">REEL VERIFIED <b>✓</b></span>
+                  <span v-else-if="torrent.verificationState === 'review'" class="verification-badge review">REVIEW MEDIA <b>!</b></span>
                 </div>
                 <h3>{{ torrent.name }}</h3>
                 <p>{{ formatBytes(torrent.totalSize) }} <b>•</b> Finished {{ formatDate(torrent.doneDate) }}</p>
@@ -495,7 +509,8 @@ onBeforeUnmount(() => {
                 </span>
                 <span class="file-copy">
                   <strong>{{ file.name }}</strong>
-                  <small>{{ file.relativePath }}</small>
+                  <small v-if="file.verification" class="verification-summary" :class="file.verification.state">{{ file.verification.summary }}</small>
+                  <small v-else>{{ file.relativePath }}</small>
                 </span>
                 <span class="file-meta">
                   <strong>{{ formatBytes(file.size) }}</strong>
@@ -588,7 +603,7 @@ onBeforeUnmount(() => {
     <Transition name="modal">
       <div v-if="removeConfirmTorrent" class="modal-backdrop" @click.self="closeRemoveConfirmation">
         <section class="confirm-modal remove-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="remove-confirm-title">
-          <div class="modal-icon danger">×</div>
+          <button class="modal-icon danger modal-close-button" data-modal-close type="button" aria-label="Close removal confirmation" @click="closeRemoveConfirmation">×</button>
           <p class="section-kicker danger-kicker">PERMANENT REMOVAL</p>
           <h2 id="remove-confirm-title">Remove torrent and data?</h2>
           <p class="modal-description">Transmission will stop tracking this torrent and permanently delete its downloaded data:</p>

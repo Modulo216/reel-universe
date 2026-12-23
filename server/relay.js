@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { verifyMediaFile } from './media-verification.js'
 
 const execFileAsync = promisify(execFile)
 const STORAGE_ROOT = '/storage'
@@ -90,7 +91,7 @@ async function plexRequest(pathname, query = {}) {
       Accept: 'application/json',
       'X-Plex-Token': token,
       'X-Plex-Product': 'Reel Relay',
-      'X-Plex-Version': '2.3.0',
+      'X-Plex-Version': '3.0.0',
       'X-Plex-Client-Identifier': 'reel-relay-htpcpi',
     },
     signal: AbortSignal.timeout(7000),
@@ -236,6 +237,7 @@ async function analyzeVideoFile(torrent, file, index, plex) {
   }
 
   const destination = publicFile.destination
+  const verification = await verifyMediaFile(source)
   try {
     await stat(destination)
     if (await sameInode(source, destination)) {
@@ -244,13 +246,14 @@ async function analyzeVideoFile(torrent, file, index, plex) {
         state: 'promoted',
         message: 'Already promoted',
         plexState: plexFileState(destination, plex),
+        verification,
         _source: source,
         _destination: destination,
       }
     }
-    return { ...publicFile, state: 'conflict', message: 'A different movie already uses this filename', _source: source, _destination: destination }
+    return { ...publicFile, state: 'conflict', message: 'A different movie already uses this filename', verification, _source: source, _destination: destination }
   } catch {
-    return { ...publicFile, _source: source, _destination: destination }
+    return { ...publicFile, verification, _source: source, _destination: destination }
   }
 }
 
@@ -261,6 +264,15 @@ async function analyzeTorrent(torrent, plex) {
   const plexIndexedCount = files.filter((file) => file.plexState === 'indexed').length
   const readyCount = files.filter((file) => file.state === 'ready').length
   const conflictCount = files.filter((file) => file.state === 'conflict').length
+  const verifiedCount = files.filter((file) => file.verification?.state === 'verified').length
+  const verificationCompatibleCount = files.filter((file) => file.verification?.state === 'compatible').length
+  const verificationReviewCount = files.filter((file) => file.verification?.state === 'review').length
+
+  let verificationState = 'unavailable'
+  if (files.length === 0) verificationState = 'none'
+  else if (verifiedCount === files.length) verificationState = 'verified'
+  else if (verificationReviewCount > 0) verificationState = 'review'
+  else if (verifiedCount + verificationCompatibleCount === files.length) verificationState = 'compatible'
 
   let promotionState = 'ready'
   if (files.length === 0) promotionState = 'empty'
@@ -287,6 +299,10 @@ async function analyzeTorrent(torrent, plex) {
     plexSyncState: promotedCount === 0 ? 'not-linked' : (plexIndexedCount === promotedCount ? 'indexed' : 'pending'),
     readyCount,
     conflictCount,
+    verificationState,
+    verifiedCount,
+    verificationCompatibleCount,
+    verificationReviewCount,
     files,
   }
 }

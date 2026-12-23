@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { analyzeProbe, verifyMediaFile } from '../server/media-verification.js'
+
+test('verifies a 4K HEVC HDR10 and E-AC-3 media file', () => {
+  const result = analyzeProbe({
+    format: { duration: '7200.5' },
+    streams: [
+      {
+        codec_type: 'video', codec_name: 'hevc', profile: 'Main 10', width: 3840, height: 2160,
+        pix_fmt: 'yuv420p10le', color_transfer: 'smpte2084', color_primaries: 'bt2020',
+      },
+      { codec_type: 'audio', codec_name: 'eac3', channels: 6, channel_layout: '5.1(side)' },
+      { codec_type: 'subtitle', codec_name: 'hdmv_pgs_subtitle' },
+    ],
+  }, { fileSizeBytes: 8 * 1024 ** 3 })
+
+  assert.equal(result.state, 'verified')
+  assert.equal(result.label, 'Reel Verified')
+  assert.equal(result.summary, '4K · HEVC 10-bit · HDR10 · E-AC-3 5.1')
+  assert.equal(result.video.hdr, 'HDR10')
+  assert.equal(result.audio.channels, '5.1')
+  assert.equal(result.durationSeconds, 7200.5)
+})
+
+test('detects Dolby Vision and Atmos from actual stream metadata', () => {
+  const result = analyzeProbe({
+    streams: [
+      {
+        codec_type: 'video', codec_name: 'hevc', width: 3840, height: 2160, pix_fmt: 'yuv420p10le',
+        side_data_list: [{ side_data_type: 'DOVI configuration record' }],
+      },
+      {
+        codec_type: 'audio', codec_name: 'truehd', channels: 8, channel_layout: '7.1',
+        tags: { title: 'Dolby TrueHD Atmos' },
+      },
+    ],
+  }, { fileSizeBytes: 9 * 1024 ** 3 })
+
+  assert.equal(result.state, 'verified')
+  assert.equal(result.summary, '4K · HEVC 10-bit · Dolby Vision · TrueHD Atmos 7.1')
+  assert.equal(result.audio.atmos, true)
+})
+
+test('flags unsupported and over-4K streams for review', () => {
+  const result = analyzeProbe({
+    streams: [
+      { codec_type: 'video', codec_name: 'mpeg2video', width: 7680, height: 4320 },
+      { codec_type: 'audio', codec_name: 'flac', channels: 8, channel_layout: '7.1' },
+    ],
+  })
+
+  assert.equal(result.state, 'review')
+  assert.equal(result.warnings.length, 3)
+})
+
+test('flags DTS-HD audio for review', () => {
+  const result = analyzeProbe({
+    streams: [
+      { codec_type: 'video', codec_name: 'h264', width: 1920, height: 1080 },
+      { codec_type: 'audio', codec_name: 'dts', profile: 'DTS-HD MA', channels: 8, channel_layout: '7.1' },
+    ],
+  })
+
+  assert.equal(result.state, 'review')
+  assert.match(result.warnings[0], /DTS-HD/)
+})
+
+test('keeps playable media compatible without awarding Reel Verified', () => {
+  const result = analyzeProbe({
+    streams: [
+      { codec_type: 'video', codec_name: 'h264', width: 1920, height: 1080, pix_fmt: 'yuv420p' },
+      { codec_type: 'audio', codec_name: 'aac', channels: 2, channel_layout: 'stereo' },
+    ],
+  }, { fileSizeBytes: 4 * 1024 ** 3 })
+
+  assert.equal(result.state, 'compatible')
+  assert.equal(result.label, 'Compatible')
+  assert.equal(result.warnings.length, 0)
+  assert.equal(result.passedChecks, 2)
+  assert.equal(result.totalChecks, 6)
+})
+
+test('requires the preferred file-size ceiling for Reel Verified', () => {
+  const result = analyzeProbe({
+    streams: [
+      { codec_type: 'video', codec_name: 'hevc', width: 3840, height: 2160, pix_fmt: 'yuv420p10le' },
+      { codec_type: 'audio', codec_name: 'eac3', channels: 6, channel_layout: '5.1' },
+    ],
+  }, { fileSizeBytes: 12 * 1024 ** 3 })
+
+  assert.equal(result.state, 'compatible')
+  assert.equal(result.checks.preferredSize, false)
+  assert.equal(result.passedChecks, 5)
+})
+
+test('returns an unavailable result when ffprobe cannot inspect a file', async () => {
+  const result = await verifyMediaFile('/fake/movie.mkv', {
+    fileStat: async () => ({ size: 123, mtimeMs: 456 }),
+    probe: async () => { throw new Error('probe failed') },
+  })
+  assert.equal(result.state, 'unavailable')
+})
