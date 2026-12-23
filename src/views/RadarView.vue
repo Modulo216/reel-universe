@@ -18,11 +18,12 @@ const lastBuildDate = ref('')
 const clock = ref(new Date())
 const csrfToken = ref('')
 const addingToTransmission = ref(false)
-const handoffState = ref(null)
+const toast = ref(null)
 
 let requestController
 let refreshTimer
 let clockTimer
+let toastTimer
 
 const isRecommended = computed(() => !activeQuery.value)
 const heading = computed(() => (isRecommended.value ? 'Recommended for you' : `Results for “${activeQuery.value}”`))
@@ -127,8 +128,21 @@ function retry() {
   loadFeed({ query: activeQuery.value })
 }
 
+function showToast(message, tone = 'success', duration = 7000) {
+  const titles = {
+    pending: 'Sending to Transmission',
+    success: 'Download started',
+    duplicate: 'Already in Transmission',
+    error: 'Transmission handoff failed',
+  }
+  window.clearTimeout(toastTimer)
+  toast.value = { message, tone, title: titles[tone] || 'Transmission' }
+  if (duration > 0) {
+    toastTimer = window.setTimeout(() => { toast.value = null }, duration)
+  }
+}
+
 function openDetails(item) {
-  handoffState.value = null
   selectedItem.value = item
   nextTick(() => document.querySelector('.detail-close')?.focus())
 }
@@ -147,8 +161,10 @@ function rememberAndOpen(item) {
 
 async function addToTransmission() {
   if (!selectedItem.value || addingToTransmission.value) return
+  const item = selectedItem.value
   addingToTransmission.value = true
-  handoffState.value = null
+  closeDetails()
+  showToast('Sending the selected release to Transmission on the Pi…', 'pending', 0)
 
   try {
     const response = await fetch('/api/radar/transmission', {
@@ -157,20 +173,18 @@ async function addToTransmission() {
         'Content-Type': 'application/json',
         'X-CSRF-Token': csrfToken.value,
       },
-      body: JSON.stringify({ itemId: selectedItem.value.id }),
+      body: JSON.stringify({ itemId: item.id }),
     })
     const payload = await response.json().catch(() => ({}))
     if (!response.ok) throw new Error(payload.error || 'Transmission could not add this release.')
 
-    handoffState.value = payload.status === 'duplicate'
-      ? { tone: 'duplicate', message: 'This release is already in Transmission.' }
-      : { tone: 'success', message: 'Added to Transmission and started downloading.' }
-    nextTick(() => document.querySelector('.detail-close')?.focus())
-  } catch (handoffError) {
-    handoffState.value = {
-      tone: 'error',
-      message: handoffError.message || 'Transmission could not add this release.',
+    if (payload.status === 'duplicate') {
+      showToast('This release is already in the Transmission queue.', 'duplicate')
+    } else {
+      showToast('The release was added and started downloading.', 'success')
     }
+  } catch (handoffError) {
+    showToast(handoffError.message || 'Transmission could not add this release.', 'error')
   } finally {
     addingToTransmission.value = false
   }
@@ -331,6 +345,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   requestController?.abort()
   window.clearTimeout(refreshTimer)
+  window.clearTimeout(toastTimer)
   window.clearInterval(clockTimer)
   window.removeEventListener('keydown', onKeyDown)
   document.removeEventListener('visibilitychange', onVisibilityChange)
@@ -511,28 +526,47 @@ onBeforeUnmount(() => {
             <div><span>LEECHERS</span><strong>{{ selectedItem.leechers }}</strong></div>
             <div><span>ADDED</span><strong>{{ selectedItem.publishedLabel }}</strong></div>
           </div>
-          <div class="transmission-handoff" :class="handoffState?.tone" aria-live="polite">
+          <div class="transmission-handoff">
             <div class="handoff-copy">
               <span class="handoff-icon" aria-hidden="true">↓</span>
               <div>
-                <strong>{{ handoffState ? 'Transmission' : 'Ready to download' }}</strong>
-                <p>{{ handoffState?.message || 'Add this release to Transmission on the Pi.' }}</p>
+                <strong>Ready to download</strong>
+                <p>Add this release to Transmission on the Pi.</p>
               </div>
             </div>
             <button
               class="transmission-button"
               data-focusable
               type="button"
-              :disabled="addingToTransmission || ['success', 'duplicate'].includes(handoffState?.tone)"
+              :disabled="addingToTransmission"
               @click="addToTransmission"
             >
-              {{ addingToTransmission ? 'Adding…' : handoffState?.tone === 'success' ? 'Added' : handoffState?.tone === 'duplicate' ? 'Already added' : 'Add to Transmission' }}
+              Add to Transmission
               <span aria-hidden="true">↗</span>
             </button>
           </div>
         </div>
       </section>
     </div>
+
+    <Transition name="radar-toast">
+      <div
+        v-if="toast"
+        class="radar-toast"
+        :class="toast.tone"
+        :role="toast.tone === 'error' ? 'alert' : 'status'"
+        :aria-live="toast.tone === 'error' ? 'assertive' : 'polite'"
+        aria-atomic="true"
+      >
+        <span class="radar-toast-icon" aria-hidden="true">
+          {{ toast.tone === 'pending' ? '↓' : toast.tone === 'success' ? '✓' : toast.tone === 'duplicate' ? '↻' : '!' }}
+        </span>
+        <div>
+          <strong>{{ toast.title }}</strong>
+          <p>{{ toast.message }}</p>
+        </div>
+      </div>
+    </Transition>
   </main>
 </template>
 

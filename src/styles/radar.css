@@ -788,21 +788,6 @@ button:focus {
   background: rgba(113, 246, 189, 0.035);
 }
 
-.transmission-handoff.success {
-  border-color: rgba(113, 246, 189, 0.38);
-  background: rgba(113, 246, 189, 0.075);
-}
-
-.transmission-handoff.duplicate {
-  border-color: rgba(244, 200, 102, 0.35);
-  background: rgba(244, 200, 102, 0.06);
-}
-
-.transmission-handoff.error {
-  border-color: rgba(255, 118, 133, 0.42);
-  background: rgba(255, 118, 133, 0.06);
-}
-
 .handoff-copy {
   display: flex;
   min-width: 0;
@@ -875,6 +860,113 @@ button:focus {
   cursor: default;
 }
 
+.radar-toast {
+  position: fixed;
+  z-index: 40;
+  right: 48px;
+  bottom: 44px;
+  display: flex;
+  width: min(560px, calc(100vw - 96px));
+  min-height: 108px;
+  align-items: center;
+  gap: 18px;
+  padding: 22px 24px;
+  border: 1px solid rgba(113, 246, 189, 0.34);
+  border-radius: 20px;
+  color: #dff9ee;
+  background: rgba(9, 38, 30, 0.96);
+  box-shadow: 0 26px 85px rgba(0, 0, 0, 0.55), 0 0 40px rgba(70, 220, 163, 0.09);
+  backdrop-filter: blur(18px);
+}
+
+.radar-toast.pending {
+  border-color: rgba(113, 246, 189, 0.25);
+  color: #cbe9dc;
+}
+
+.radar-toast.duplicate {
+  border-color: rgba(244, 200, 102, 0.36);
+  color: #fff0c5;
+  background: rgba(43, 34, 15, 0.97);
+  box-shadow: 0 26px 85px rgba(0, 0, 0, 0.55), 0 0 40px rgba(244, 200, 102, 0.08);
+}
+
+.radar-toast.error {
+  border-color: rgba(255, 118, 133, 0.42);
+  color: #ffd9df;
+  background: rgba(48, 17, 23, 0.97);
+  box-shadow: 0 26px 85px rgba(0, 0, 0, 0.55), 0 0 40px rgba(255, 118, 133, 0.09);
+}
+
+.radar-toast-icon {
+  display: grid;
+  width: 58px;
+  height: 58px;
+  flex: 0 0 58px;
+  place-items: center;
+  border-radius: 17px;
+  color: #062018;
+  background: var(--mint);
+  box-shadow: 0 0 24px rgba(113, 246, 189, 0.22);
+  font-size: 28px;
+  font-weight: 900;
+}
+
+.radar-toast.pending .radar-toast-icon {
+  animation: toast-handoff 1.4s ease-in-out infinite;
+}
+
+.radar-toast.duplicate .radar-toast-icon {
+  color: #2b2009;
+  background: #f4c866;
+  box-shadow: 0 0 24px rgba(244, 200, 102, 0.18);
+}
+
+.radar-toast.error .radar-toast-icon {
+  color: #2b080e;
+  background: #ff7685;
+  box-shadow: 0 0 24px rgba(255, 118, 133, 0.18);
+}
+
+@keyframes toast-handoff {
+  50% { transform: translateY(4px); opacity: 0.72; }
+}
+
+.radar-toast > div {
+  min-width: 0;
+}
+
+.radar-toast strong,
+.radar-toast p {
+  display: block;
+  margin: 0;
+}
+
+.radar-toast strong {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.radar-toast p {
+  margin-top: 6px;
+  color: currentColor;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.35;
+  opacity: 0.74;
+}
+
+.radar-toast-enter-active,
+.radar-toast-leave-active {
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.radar-toast-enter-from,
+.radar-toast-leave-to {
+  opacity: 0;
+  transform: translateY(18px) scale(0.97);
+}
+
 @media (max-width: 1500px) {
   .app-shell { padding-right: 40px; padding-left: 40px; }
   .search-hero { grid-template-columns: minmax(330px, 0.7fr) minmax(620px, 1.5fr); gap: 42px; }
@@ -887,6 +979,11 @@ button:focus {
   .release-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .transmission-handoff { align-items: stretch; flex-direction: column; }
   .transmission-button { width: 100%; }
+  .radar-toast {
+    right: 34px;
+    bottom: 34px;
+    width: min(520px, calc(100vw - 68px));
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

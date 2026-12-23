@@ -2,11 +2,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
+import { needsFastDownloadRefresh, normalizedDownloadPercent } from '../relay-downloads.js'
 
 const emit = defineEmits(['navigate'])
 
 const status = ref(null)
 const torrents = ref([])
+const downloads = ref([])
 const loading = ref(true)
 const refreshing = ref(false)
 const promoting = ref(false)
@@ -21,6 +23,14 @@ const selections = reactive({})
 let refreshTimer
 let clockTimer
 let toastTimer
+let loadPromise
+let viewMounted = false
+
+const FAST_REFRESH_MS = 10_000
+const IDLE_REFRESH_MS = 60_000
+
+const fastDownloadRefresh = computed(() => needsFastDownloadRefresh(downloads.value))
+const refreshIntervalSeconds = computed(() => (fastDownloadRefresh.value ? FAST_REFRESH_MS : IDLE_REFRESH_MS) / 1000)
 
 const summary = computed(() => ({
   completed: torrents.value.length,
@@ -53,25 +63,43 @@ function syncSelections() {
   }
 }
 
-async function loadData({ quiet = false } = {}) {
-  if (quiet) refreshing.value = true
-  else loading.value = true
-  error.value = ''
-  try {
-    status.value = await fetchJson('/api/relay/status')
-    if (!status.value.storage.mounted) throw new Error('The storage drive is not mounted. Run the media startup script first.')
-    if (!status.value.transmission.online) throw new Error('Transmission is offline. Start the media stack and refresh.')
-    const data = await fetchJson('/api/relay/torrents')
-    torrents.value = data.torrents
-    torrentSnapshotAtMs.value = Date.parse(data.refreshedAt) || Date.now()
-    nowMs.value = Date.now()
-    syncSelections()
-  } catch (requestError) {
-    error.value = requestError.message
-  } finally {
-    loading.value = false
-    refreshing.value = false
-  }
+function scheduleNextRefresh() {
+  clearTimeout(refreshTimer)
+  if (!viewMounted) return
+  const delay = fastDownloadRefresh.value ? FAST_REFRESH_MS : IDLE_REFRESH_MS
+  refreshTimer = setTimeout(() => loadData({ quiet: true }), delay)
+}
+
+function loadData({ quiet = false } = {}) {
+  if (loadPromise) return loadPromise
+
+  const request = (async () => {
+    if (quiet) refreshing.value = true
+    else loading.value = true
+    error.value = ''
+    try {
+      status.value = await fetchJson('/api/relay/status')
+      if (!status.value.storage.mounted) throw new Error('The storage drive is not mounted. Run the media startup script first.')
+      if (!status.value.transmission.online) throw new Error('Transmission is offline. Start the media stack and refresh.')
+      const data = await fetchJson('/api/relay/torrents')
+      torrents.value = data.torrents || []
+      downloads.value = data.downloads || []
+      torrentSnapshotAtMs.value = Date.parse(data.refreshedAt) || Date.now()
+      nowMs.value = Date.now()
+      syncSelections()
+    } catch (requestError) {
+      error.value = requestError.message
+    } finally {
+      loading.value = false
+      refreshing.value = false
+    }
+  })()
+
+  loadPromise = request
+  return request.finally(() => {
+    if (loadPromise === request) loadPromise = null
+    scheduleNextRefresh()
+  })
 }
 
 function toggleSelection(torrentId, fileIndex) {
@@ -210,6 +238,56 @@ function formatRatio(ratio) {
   return Number.isFinite(value) && value >= 0 ? value.toFixed(2) : '—'
 }
 
+function downloadProgress(download) {
+  return normalizedDownloadPercent(download.percentDone)
+}
+
+function formatProgress(download) {
+  const value = Math.round(downloadProgress(download) * 10) / 10
+  return Number.isInteger(value) ? `${value}%` : `${value.toFixed(1)}%`
+}
+
+function liveDownloadEta(download) {
+  if (!Number.isFinite(download.etaSeconds)) return null
+  const elapsed = download.status === 4
+    ? Math.max(0, Math.floor((nowMs.value - torrentSnapshotAtMs.value) / 1000))
+    : 0
+  return Math.max(0, download.etaSeconds - elapsed)
+}
+
+function downloadStatusLabel(download) {
+  if (download.errorCode || download.error) return 'Needs attention'
+  if (download.status === 0) return 'Paused'
+  if (download.status === 1) return 'Verify queued'
+  if (download.status === 2) return 'Checking'
+  if (download.status === 3) return 'Queued'
+  if (download.status === 4 && download.isStalled) return 'Waiting for peers'
+  if (download.status === 4) return 'Downloading'
+  return 'Preparing'
+}
+
+function downloadTone(download) {
+  if (download.errorCode || download.error) return 'download-error'
+  if (download.status === 0) return 'download-paused'
+  if ([1, 2].includes(download.status)) return 'download-checking'
+  if (download.status === 3) return 'download-queued'
+  return 'download-active'
+}
+
+function downloadEtaLabel(download) {
+  if (download.errorCode || download.error) return download.error || 'Transmission needs attention'
+  if (download.status === 0) return 'Paused'
+  if (download.status === 3) return 'Waiting in queue'
+  if ([1, 2].includes(download.status)) return 'Checking local data'
+  if (download.isStalled && !download.rateDownload) return 'Waiting for peers'
+  const eta = liveDownloadEta(download)
+  return eta === null ? 'Calculating ETA' : `${formatDuration(eta)} left`
+}
+
+function formatDownloadRate(rate) {
+  return `${formatBytes(rate)}/s`
+}
+
 function stateLabel(torrent) {
   if (torrent.promotionState === 'promoted') return 'Promoted'
   if (torrent.promotionState === 'partial') return `${torrent.promotedCount}/${torrent.files.length} promoted`
@@ -258,7 +336,7 @@ function moveRelayFocus(direction) {
   const radarNav = document.querySelector('[data-view-nav="radar"]')
   const relayNav = document.querySelector('[data-view-nav="relay"]')
   const refreshButton = document.querySelector('.refresh-button:not(:disabled)')
-  const cards = visibleElements('[data-relay-card]')
+  const cards = visibleElements('[data-download-card], [data-relay-card]')
   const actions = visibleElements('[data-relay-action]')
   const modalActions = visibleElements('[data-modal-action]')
   const modalClose = visibleElements('[data-modal-close]')[0]
@@ -355,16 +433,17 @@ function onKeyDown(event) {
 }
 
 onMounted(() => {
+  viewMounted = true
   window.scrollTo(0, 0)
   window.addEventListener('keydown', onKeyDown)
   loadData().then(focusRelayLanding)
   clockTimer = setInterval(() => { nowMs.value = Date.now() }, 1000)
-  refreshTimer = setInterval(() => loadData({ quiet: true }), 60000)
 })
 
 onBeforeUnmount(() => {
+  viewMounted = false
   clearInterval(clockTimer)
-  clearInterval(refreshTimer)
+  clearTimeout(refreshTimer)
   clearTimeout(toastTimer)
   window.removeEventListener('keydown', onKeyDown)
 })
@@ -435,6 +514,63 @@ onBeforeUnmount(() => {
           <span class="stat-icon">✓</span>
           <div><strong>{{ summary.plexIndexedFiles }}</strong><span>Files indexed by Plex</span></div>
         </article>
+      </section>
+
+      <section v-if="!loading && !error && downloads.length" class="download-section" aria-labelledby="downloads-heading">
+        <div class="download-heading">
+          <div>
+            <p class="section-kicker">TRANSMISSION ACTIVE</p>
+            <h2 id="downloads-heading">In progress</h2>
+          </div>
+          <span class="download-cadence" :class="{ live: fastDownloadRefresh }">
+            <i></i> AUTO · {{ refreshIntervalSeconds }} SEC
+          </span>
+        </div>
+
+        <div class="download-list">
+          <article
+            v-for="download in downloads"
+            :key="download.id"
+            class="download-card"
+            :class="downloadTone(download)"
+            data-download-card
+            tabindex="0"
+          >
+            <div class="download-icon" aria-hidden="true">
+              <svg viewBox="0 0 32 32"><path d="M16 5v17m-7-7 7 7 7-7M7 27h18" /></svg>
+            </div>
+
+            <div class="download-copy">
+              <div class="download-topline">
+                <span class="download-state">{{ downloadStatusLabel(download) }}</span>
+                <span>{{ download.peersConnected }} peer{{ download.peersConnected === 1 ? '' : 's' }}</span>
+              </div>
+              <h3>{{ download.name }}</h3>
+              <p class="download-meta">
+                <span>{{ formatBytes(download.downloadedSize) }} of {{ formatBytes(download.totalSize) }}</span>
+                <b>•</b>
+                <span>{{ formatDownloadRate(download.rateDownload) }}</span>
+                <b>•</b>
+                <span>{{ downloadEtaLabel(download) }}</span>
+              </p>
+              <div
+                class="download-progress"
+                role="progressbar"
+                :aria-label="`${download.name} download progress`"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                :aria-valuenow="Math.round(downloadProgress(download))"
+              >
+                <span :style="{ width: `${downloadProgress(download)}%` }"></span>
+              </div>
+            </div>
+
+            <div class="download-percent">
+              <strong>{{ formatProgress(download) }}</strong>
+              <span>{{ formatBytes(download.remainingSize) }} left</span>
+            </div>
+          </article>
+        </div>
       </section>
 
       <section class="library-section">
@@ -586,8 +722,8 @@ onBeforeUnmount(() => {
 
         <div v-else-if="!error" class="empty-state">
           <div class="empty-orbit"><span>✓</span></div>
-          <h3>Nothing waiting in the wings</h3>
-          <p>Completed downloads will appear here automatically.</p>
+          <h3>{{ downloads.length ? 'Nothing ready to relay yet' : 'Nothing waiting in the wings' }}</h3>
+          <p>{{ downloads.length ? 'Active downloads will move here automatically when complete.' : 'Completed downloads will appear here automatically.' }}</p>
         </div>
       </section>
     </main>

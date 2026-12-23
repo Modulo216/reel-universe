@@ -345,7 +345,35 @@ function publicTorrent(torrent) {
   return { ...torrent, files: torrent.files.map(publicFile) }
 }
 
-async function getCompletedTorrents(ids = undefined) {
+export function mapActiveDownload(torrent) {
+  const percentDone = Math.min(1, Math.max(0, Number(torrent?.percentDone) || 0))
+  const totalSize = Math.max(0, Number(torrent?.totalSize) || 0)
+  const reportedRemaining = Number(torrent?.leftUntilDone)
+  const remainingSize = Number.isFinite(reportedRemaining) && reportedRemaining >= 0
+    ? Math.min(totalSize || reportedRemaining, reportedRemaining)
+    : Math.max(0, Math.round(totalSize * (1 - percentDone)))
+  const eta = Number(torrent?.eta)
+
+  return {
+    id: torrent.id,
+    name: torrent.name,
+    status: Number(torrent.status) || 0,
+    percentDone,
+    totalSize,
+    downloadedSize: Math.max(0, totalSize - remainingSize),
+    remainingSize,
+    rateDownload: Math.max(0, Number(torrent.rateDownload) || 0),
+    etaSeconds: Number.isFinite(eta) && eta >= 0 ? eta : null,
+    peersConnected: Math.max(0, Number(torrent.peersConnected) || 0),
+    isStalled: Boolean(torrent.isStalled),
+    errorCode: Number(torrent.error) || 0,
+    error: String(torrent.errorString || ''),
+    addedDate: Math.max(0, Number(torrent.addedDate) || 0),
+    activityDate: Math.max(0, Number(torrent.activityDate) || 0),
+  }
+}
+
+async function getRelayTorrents(ids = undefined) {
   const fields = [
     'id',
     'name',
@@ -361,6 +389,14 @@ async function getCompletedTorrents(ids = undefined) {
     'uploadRatio',
     'uploadedEver',
     'rateUpload',
+    'rateDownload',
+    'eta',
+    'leftUntilDone',
+    'peersConnected',
+    'isStalled',
+    'error',
+    'errorString',
+    'activityDate',
   ]
   const args = { fields, ...(ids ? { ids } : {}) }
   const [{ torrents = [] }, plex] = await Promise.all([
@@ -368,11 +404,24 @@ async function getCompletedTorrents(ids = undefined) {
     getPlexState(),
   ])
   const completed = torrents.filter((torrent) => torrent.percentDone >= 0.999999)
+  const downloads = torrents.filter((torrent) => torrent.percentDone < 0.999999).map(mapActiveDownload)
   const analyzed = await Promise.all(completed.map((torrent) => analyzeTorrent(torrent, plex)))
 
   const rank = { ready: 0, partial: 1, blocked: 2, empty: 3, promoted: 4 }
   analyzed.sort((first, second) => (rank[first.promotionState] - rank[second.promotionState]) || (second.doneDate - first.doneDate))
-  return analyzed
+  const downloadRank = { 4: 0, 3: 1, 2: 2, 1: 3, 0: 4 }
+  downloads.sort((first, second) => (
+    (downloadRank[first.status] ?? 5) - (downloadRank[second.status] ?? 5)
+    || second.rateDownload - first.rateDownload
+    || second.addedDate - first.addedDate
+  ))
+
+  return { torrents: analyzed, downloads }
+}
+
+async function getCompletedTorrents(ids = undefined) {
+  const result = await getRelayTorrents(ids)
+  return result.torrents
 }
 
 async function promoteSelectedFiles(torrentId, requestedIndexes) {
@@ -506,8 +555,12 @@ export async function handleRelayApi(request, response, url) {
     if (request.method === 'GET' && url.pathname === '/api/relay/torrents') {
       const storage = await getMountState()
       if (!storage.mounted) return sendJson(response, 409, { error: 'The expected storage drive is not mounted.' })
-      const torrents = await getCompletedTorrents()
-      return sendJson(response, 200, { torrents: torrents.map(publicTorrent), refreshedAt: new Date().toISOString() })
+      const { torrents, downloads } = await getRelayTorrents()
+      return sendJson(response, 200, {
+        torrents: torrents.map(publicTorrent),
+        downloads,
+        refreshedAt: new Date().toISOString(),
+      })
     }
 
     if (request.method === 'POST' && url.pathname === '/api/relay/promote') {
