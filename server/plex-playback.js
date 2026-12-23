@@ -15,6 +15,7 @@ const PLEX_TARGET_CLIENT_ID = 'vxpcjwh4xmrqhd6xy9iq9up2'
 const PLEX_SERVER_ADDRESS = '192.168.0.25'
 const PLEX_COLD_READY_DELAY_MS = 10_000
 const PLEX_CLIENT_READY_ATTEMPTS = 15
+const MAX_POSTER_BYTES = 1024 * 1024
 
 let requestSequence = Math.floor(Date.now() / 1000) % 2_000_000_000
 let playbackRun = null
@@ -245,6 +246,40 @@ async function readPlexToken() {
   const token = (await readFile(PLEX_TOKEN_FILE, 'utf8')).trim()
   if (!token) throw playbackError('The Plex token file is empty.')
   return token
+}
+
+export function isPlexPosterPath(value) {
+  return typeof value === 'string' && /^\/library\/metadata\/\d+\/thumb(?:\/\d+)?$/.test(value)
+}
+
+export async function fetchPlexPoster(posterPath, { fetchImpl = fetch, readToken = readPlexToken } = {}) {
+  if (!isPlexPosterPath(posterPath)) throw playbackError('Poster not found.', 404)
+
+  const url = new URL('/photo/:/transcode', PLEX_BASE_URL)
+  url.search = new URLSearchParams({
+    url: posterPath, width: '400', height: '600', format: 'jpg', upscale: '0',
+  })
+  const response = await fetchImpl(url, {
+    headers: { Accept: 'image/jpeg', 'X-Plex-Token': await readToken() },
+    redirect: 'error',
+    signal: AbortSignal.timeout(8_000),
+  })
+  const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+  if (!response.ok || !response.body || contentType !== 'image/jpeg'
+    || Number(response.headers.get('content-length')) > MAX_POSTER_BYTES) {
+    await response.body?.cancel()
+    throw playbackError('Plex poster is unavailable.', response.status === 404 ? 404 : 502)
+  }
+
+  let size = 0
+  const chunks = []
+  for await (const chunk of response.body) {
+    size += chunk.length
+    if (size > MAX_POSTER_BYTES) throw playbackError('Plex poster is too large.')
+    chunks.push(chunk)
+  }
+  if (size === 0) throw playbackError('Plex returned an empty poster.')
+  return Buffer.concat(chunks, size)
 }
 
 export async function plexRequest(pathname, {

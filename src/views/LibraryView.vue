@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import LibraryPoster from '../components/LibraryPoster.vue'
 import ReelToast from '../components/ReelToast.vue'
 import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
 import RefreshButton from '../components/RefreshButton.vue'
@@ -233,11 +234,14 @@ onBeforeUnmount(() => {
           @click="openDetails(item)"
         >
           <ReelVerifiedSeal v-if="item.verification?.state === 'verified'" />
-          <span class="library-card-title">{{ item.title }}<span v-if="item.year"> ({{ item.year }})</span></span>
-          <span v-if="item.verification?.summary" class="library-av">{{ item.verification.summary }}</span>
-          <span class="library-card-meta">{{ fileDetails(item) }}</span>
-          <span class="library-card-action" :class="{ ready: item.playStatus === 'ready' }">
-            {{ item.playStatus === 'ready' ? 'Details ›' : playLabels[item.playStatus] }}
+          <LibraryPoster :src="item.posterUrl" />
+          <span class="library-card-copy">
+            <span class="library-card-title">{{ item.title }}</span>
+            <span v-if="item.verification?.summary" class="library-av">{{ item.verification.summary }}</span>
+            <span class="library-card-meta">{{ fileDetails(item) }}</span>
+            <span class="library-card-action" :class="{ ready: item.playStatus === 'ready' }">
+              {{ item.playStatus === 'ready' ? 'Details ›' : playLabels[item.playStatus] }}
+            </span>
           </span>
         </button>
       </div>
@@ -246,24 +250,27 @@ onBeforeUnmount(() => {
     <div v-if="selectedItem" class="library-backdrop" @click.self="closeDetails">
       <section class="library-dialog" role="dialog" aria-modal="true" aria-labelledby="library-title" :aria-busy="playing">
         <button class="library-close reel-control" data-library-close type="button" aria-label="Close video details" :disabled="playing" @click="closeDetails">×</button>
-        <h2 id="library-title">{{ selectedItem.title }}<span v-if="selectedItem.year"> ({{ selectedItem.year }})</span></h2>
-        <p v-if="selectedItem.name !== selectedItem.title" class="library-filename">{{ selectedItem.name }}</p>
-        <p v-if="selectedItem.verification?.summary" class="library-av">{{ selectedItem.verification.summary }}</p>
-        <p class="library-card-meta">
-          {{ fileDetails(selectedItem) }}<template v-if="selectedItem.completedAt"> · Finished {{ dateFormat.format(selectedItem.completedAt * 1000) }}</template>
-        </p>
-        <ul v-if="selectedItem.verification?.warnings?.length" class="library-warnings">
-          <li v-for="warning in selectedItem.verification.warnings" :key="warning">{{ warning }}</li>
-        </ul>
-        <p v-if="selectedItem.playStatus !== 'ready'" class="library-card-action">{{ playLabels[selectedItem.playStatus] }}</p>
-        <button
-          v-else
-          class="library-play reel-control"
-          data-library-play
-          type="button"
-          :disabled="playing"
-          @click="playSelected"
-        >{{ playing ? 'Opening Plex…' : '▶ Play in Plex' }}</button>
+        <LibraryPoster :src="selectedItem.posterUrl" eager />
+        <div class="library-dialog-copy">
+          <h2 id="library-title">{{ selectedItem.title }}<span v-if="selectedItem.year"> ({{ selectedItem.year }})</span></h2>
+          <p v-if="selectedItem.verification?.summary" class="library-av">{{ selectedItem.verification.summary }}</p>
+          <p class="library-card-meta">
+            {{ fileDetails(selectedItem) }}<template v-if="selectedItem.completedAt"> · Finished {{ dateFormat.format(selectedItem.completedAt * 1000) }}</template>
+          </p>
+          <p v-if="selectedItem.name !== selectedItem.title" class="library-filename">{{ selectedItem.name }}</p>
+          <ul v-if="selectedItem.verification?.warnings?.length" class="library-warnings">
+            <li v-for="warning in selectedItem.verification.warnings" :key="warning">{{ warning }}</li>
+          </ul>
+          <p v-if="selectedItem.playStatus !== 'ready'" class="library-card-action">{{ playLabels[selectedItem.playStatus] }}</p>
+          <button
+            v-else
+            class="library-play reel-control"
+            data-library-play
+            type="button"
+            :disabled="playing"
+            @click="playSelected"
+          >{{ playing ? 'Opening Plex…' : '▶ Play in Plex' }}</button>
+        </div>
       </section>
     </div>
 

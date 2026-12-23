@@ -1,11 +1,11 @@
 import { link, mkdir, realpath, stat } from 'node:fs/promises'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import path from 'node:path'
 import { verifyMediaFile } from './media-verification.js'
 import { MOVIE_DIR } from './movie-library.js'
-import { playInPlex, plexRequest } from './plex-playback.js'
+import { fetchPlexPoster, isPlexPosterPath, playInPlex, plexRequest } from './plex-playback.js'
 
 const execFileAsync = promisify(execFile)
 const STORAGE_ROOT = '/storage'
@@ -18,6 +18,7 @@ const CSRF_TOKEN = randomBytes(24).toString('base64url')
 const AUTO_PROMOTE_INTERVAL_MS = 15_000
 const TRANSMISSION_SEEDING = 6
 const LIBRARY_FIELDS = ['hashString', 'name', 'percentDone', 'downloadDir', 'files', 'fileStats', 'status', 'addedDate', 'doneDate']
+const POSTER_WINDOW_MS = 5 * 60_000
 
 function configuredThreshold(value, fallback) {
   const parsed = Number(value)
@@ -30,6 +31,7 @@ const REEL_CLEAR_RATIO = configuredThreshold(process.env.REEL_CLEAR_RATIO, 1)
 let transmissionSessionId = ''
 let torrentBaseReal = null
 let plexCache = { expiresAt: 0, value: null }
+let libraryPosters = { expiresAt: 0, paths: new Map() }
 
 export function evaluateRemovalClearance(torrent, promotionState, {
   seedDays = REEL_CLEAR_SEED_DAYS,
@@ -132,6 +134,7 @@ async function getPlexIndexedPaths(sectionKey) {
 export function indexPlexMedia(indexedPaths, metadata) {
   for (const item of metadata) {
     const ratingKey = String(item.ratingKey ?? '')
+    const posterPath = isPlexPosterPath(item.thumb) && item.thumb.split('/')[3] === ratingKey ? item.thumb : null
     for (const [mediaIndex, media] of asArray(item.Media).entries()) {
       let offset = 0
       for (const part of asArray(media.Part)) {
@@ -142,6 +145,7 @@ export function indexPlexMedia(indexedPaths, metadata) {
             offset,
             title: item.title,
             year: item.year,
+            posterPath,
           })
         }
         const duration = Number(part.duration)
@@ -420,6 +424,7 @@ export async function getLibraryItems({
   ])
   const seeding = torrents.filter((torrent) => isSeedingDownload(torrent) && (!hash || torrent.hashString === hash))
   seeding.sort((a, b) => (b.doneDate || b.addedDate) - (a.doneDate || a.addedDate))
+  const posterPaths = new Map()
 
   const groups = await Promise.all(seeding.map((torrent) => Promise.all(
     (torrent.files || []).map(async (file, index) => {
@@ -444,6 +449,11 @@ export async function getLibraryItems({
         playStatus,
       }
       if (hash) return { ...item, media }
+      if (media?.posterPath) {
+        const key = createHash('sha256').update(media.posterPath).digest('hex').slice(0, 24)
+        posterPaths.set(key, media.posterPath)
+        item.posterUrl = `/api/library/posters/${key}`
+      }
       const verification = await verifyFile(video._source)
       return {
         ...item,
@@ -456,7 +466,25 @@ export async function getLibraryItems({
       }
     }),
   )))
-  return { items: groups.flat().filter(Boolean), plexOnline: plex.online }
+  return { items: groups.flat().filter(Boolean), plexOnline: plex.online, posterPaths }
+}
+
+async function handleLibraryPoster(response, key) {
+  const posterPath = libraryPosters.expiresAt > Date.now() ? libraryPosters.paths.get(key) : null
+  if (!posterPath) return sendJson(response, 404, { error: 'Poster not found.' })
+
+  let image
+  try {
+    image = await fetchPlexPoster(posterPath)
+  } catch (error) {
+    return sendJson(response, error.statusCode || 502, { error: 'Plex poster is unavailable.' })
+  }
+  response.writeHead(200, {
+    'Content-Type': 'image/jpeg',
+    'Content-Length': image.length,
+    'Cache-Control': 'private, max-age=3600',
+  })
+  response.end(image)
 }
 
 async function handleLibraryPlay(request, response) {
@@ -657,8 +685,13 @@ export async function handleRelayApi(request, response, url) {
   try {
     if (request.method === 'GET' && url.pathname === '/api/library') {
       if (!(await getMountState()).mounted) return sendJson(response, 409, { error: 'The expected storage drive is not mounted.' })
-      return sendJson(response, 200, { ...await getLibraryItems(), csrfToken: CSRF_TOKEN })
+      const { items, plexOnline, posterPaths } = await getLibraryItems()
+      libraryPosters = { expiresAt: Date.now() + POSTER_WINDOW_MS, paths: posterPaths }
+      return sendJson(response, 200, { items, plexOnline, csrfToken: CSRF_TOKEN })
     }
+
+    const poster = /^\/api\/library\/posters\/([a-f0-9]{24})$/.exec(url.pathname)
+    if (request.method === 'GET' && poster) return await handleLibraryPoster(response, poster[1])
 
     if (request.method === 'POST' && url.pathname === '/api/library/play') {
       return await handleLibraryPlay(request, response)
