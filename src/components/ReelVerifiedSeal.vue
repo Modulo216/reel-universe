@@ -1,20 +1,28 @@
+<script setup>
+import { useId } from 'vue'
+
+const id = useId()
+const gold = `url(#${id}-gold)`
+const wash = `url(#${id}-wash)`
+</script>
+
 <template>
   <div class="reel-verified-seal" aria-label="Reel Verified — premium AV fit">
     <svg viewBox="0 0 220 220" role="img" aria-hidden="true">
       <defs>
-        <linearGradient id="reel-seal-gold" x1="0" y1="0" x2="1" y2="1">
+        <linearGradient :id="`${id}-gold`" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stop-color="#fff0a8" />
           <stop offset="0.42" stop-color="#f6c453" />
           <stop offset="1" stop-color="#cc7f17" />
         </linearGradient>
-        <radialGradient id="reel-seal-wash" cx="38%" cy="28%" r="75%">
+        <radialGradient :id="`${id}-wash`" cx="38%" cy="28%" r="75%">
           <stop offset="0" stop-color="#ffe99a" stop-opacity="0.28" />
           <stop offset="1" stop-color="#c77510" stop-opacity="0.08" />
         </radialGradient>
       </defs>
 
-      <g class="seal-art">
-        <circle cx="110" cy="110" r="96" class="seal-fill" />
+      <g :fill="gold">
+        <circle cx="110" cy="110" r="96" :fill="wash" />
         <g class="seal-rays">
           <polygon
             v-for="index in 32"
@@ -24,9 +32,9 @@
           />
         </g>
 
-        <circle cx="110" cy="110" r="91" class="seal-outer" />
-        <circle cx="110" cy="110" r="80" class="seal-ring" />
-        <circle cx="110" cy="110" r="70" class="seal-dashes" />
+        <circle cx="110" cy="110" r="91" :stroke="gold" class="seal-outer" />
+        <circle cx="110" cy="110" r="80" :stroke="gold" class="seal-ring" />
+        <circle cx="110" cy="110" r="70" :stroke="gold" class="seal-dashes" />
 
         <text x="110" y="58" class="seal-kicker">REEL</text>
         <text x="110" y="76" class="seal-stars">★  ★  ★</text>
@@ -64,23 +72,10 @@ svg {
   overflow: visible;
 }
 
-.seal-art {
-  transform-origin: center;
-}
-
-.seal-fill {
-  fill: url(#reel-seal-wash);
-}
-
-.seal-rays {
-  fill: url(#reel-seal-gold);
-}
-
 .seal-outer,
 .seal-ring,
 .seal-dashes {
   fill: none;
-  stroke: url(#reel-seal-gold);
 }
 
 .seal-outer {
@@ -100,7 +95,6 @@ svg {
 .seal-title,
 .seal-premium,
 .seal-stars {
-  fill: url(#reel-seal-gold);
   text-anchor: middle;
   font-family: Arial, Helvetica, sans-serif;
   font-weight: 900;
@@ -114,10 +108,6 @@ svg {
 .seal-stars {
   font-size: 10px;
   letter-spacing: 3px;
-}
-
-.seal-ribbon {
-  fill: url(#reel-seal-gold);
 }
 
 .seal-ribbon-edge {
@@ -157,9 +147,4 @@ svg {
   }
 }
 
-@media (max-width: 760px) {
-  .reel-verified-seal {
-    display: none;
-  }
-}
 </style>

@@ -223,7 +223,7 @@ async function handleRequest(request, response) {
   const url = new URL(request.url, 'http://reel-radar.local')
 
   try {
-    if (url.pathname.startsWith('/api/relay/')) {
+    if (url.pathname.startsWith('/api/relay/') || url.pathname === '/api/library' || url.pathname.startsWith('/api/library/')) {
       setSecurityHeaders(response)
       await handleRelayApi(request, response, url)
       return

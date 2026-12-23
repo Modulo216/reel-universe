@@ -1,24 +1,23 @@
-import { link, mkdir, readFile, realpath, stat } from 'node:fs/promises'
+import { link, mkdir, realpath, stat } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { homedir } from 'node:os'
 import path from 'node:path'
 import { verifyMediaFile } from './media-verification.js'
 import { MOVIE_DIR } from './movie-library.js'
-import { playAkiraPoc } from './plex-play-poc.js'
+import { playInPlex, plexRequest } from './plex-playback.js'
 
 const execFileAsync = promisify(execFile)
 const STORAGE_ROOT = '/storage'
 const EXPECTED_UUID = '6729ebd2-3b51-4781-9a1e-1cf809336586'
 const TORRENT_BASE = '/storage/torrents/complete'
 const TRANSMISSION_RPC = 'http://127.0.0.1:9091/transmission/rpc'
-const PLEX_BASE_URL = 'http://127.0.0.1:32400'
-const PLEX_TOKEN_FILE = process.env.PLEX_TOKEN_FILE || path.join(homedir(), '.config/reel-relay/plex-token')
 const MIN_VIDEO_SIZE = 300 * 1024 * 1024
 const VIDEO_EXTENSIONS = new Set(['.mkv', '.mp4', '.avi'])
 const CSRF_TOKEN = randomBytes(24).toString('base64url')
 const AUTO_PROMOTE_INTERVAL_MS = 15_000
+const TRANSMISSION_SEEDING = 6
+const LIBRARY_FIELDS = ['hashString', 'name', 'percentDone', 'downloadDir', 'files', 'fileStats', 'status', 'addedDate', 'doneDate']
 
 function configuredThreshold(value, fallback) {
   const parsed = Number(value)
@@ -108,47 +107,19 @@ async function getTransmissionState() {
   }
 }
 
-async function plexRequest(pathname, query = {}) {
-  const token = (await readFile(PLEX_TOKEN_FILE, 'utf8')).trim()
-  if (!token) throw new Error('The Plex token file is empty.')
-
-  const url = new URL(pathname, PLEX_BASE_URL)
-  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, String(value))
-  const response = await fetch(url, {
-    headers: {
-      Accept: 'application/json',
-      'X-Plex-Token': token,
-      'X-Plex-Product': 'Reel Relay',
-      'X-Plex-Version': '3.0.0',
-      'X-Plex-Client-Identifier': 'reel-relay-htpcpi',
-    },
-    signal: AbortSignal.timeout(7000),
-  })
-
-  if (!response.ok) throw new Error(`Plex returned HTTP ${response.status}.`)
-  return response.json()
-}
-
 async function getPlexIndexedPaths(sectionKey) {
-  const indexedPaths = new Set()
+  const indexedPaths = new Map()
   const pageSize = 200
   let start = 0
 
   for (let page = 0; page < 50; page += 1) {
     const payload = await plexRequest(`/library/sections/${sectionKey}/all`, {
-      'X-Plex-Container-Start': start,
-      'X-Plex-Container-Size': pageSize,
+      query: { 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': pageSize },
     })
     const container = payload.MediaContainer || {}
     const metadata = asArray(container.Metadata)
 
-    for (const item of metadata) {
-      for (const media of asArray(item.Media)) {
-        for (const part of asArray(media.Part)) {
-          if (part.file) indexedPaths.add(path.resolve(part.file))
-        }
-      }
-    }
+    indexPlexMedia(indexedPaths, metadata)
 
     const total = Number(container.totalSize ?? container.size ?? metadata.length)
     start += metadata.length
@@ -156,6 +127,28 @@ async function getPlexIndexedPaths(sectionKey) {
   }
 
   return indexedPaths
+}
+
+export function indexPlexMedia(indexedPaths, metadata) {
+  for (const item of metadata) {
+    const ratingKey = String(item.ratingKey ?? '')
+    for (const [mediaIndex, media] of asArray(item.Media).entries()) {
+      let offset = 0
+      for (const part of asArray(media.Part)) {
+        if (typeof part.file === 'string' && path.isAbsolute(part.file)) {
+          indexedPaths.set(path.resolve(part.file), {
+            ratingKey: /^\d+$/.test(ratingKey) ? ratingKey : null,
+            mediaIndex,
+            offset,
+            title: item.title,
+            year: item.year,
+          })
+        }
+        const duration = Number(part.duration)
+        offset = offset !== null && Number.isFinite(duration) && duration > 0 ? offset + duration : null
+      }
+    }
+  }
 }
 
 async function getPlexState({ force = false } = {}) {
@@ -187,7 +180,7 @@ async function getPlexState({ force = false } = {}) {
       libraryKey: null,
       libraryTitle: null,
       scanning: false,
-      indexedPaths: new Set(),
+      indexedPaths: new Map(),
       error: error.code === 'ENOENT' ? 'Plex token is not configured.' : error.message,
     }
   }
@@ -235,7 +228,7 @@ function plexFileState(destination, plex) {
   return plex.indexedPaths.has(path.resolve(destination)) ? 'indexed' : 'pending'
 }
 
-async function analyzeVideoFile(torrent, file, index, plex, { inspectMedia = true } = {}) {
+async function analyzeVideoFile(torrent, file, index, plex) {
   const extension = path.extname(file.name).toLowerCase()
   const fileStats = torrent.fileStats?.[index]
   if (!VIDEO_EXTENSIONS.has(extension) || file.length <= MIN_VIDEO_SIZE || fileStats?.wanted === false) return null
@@ -267,7 +260,6 @@ async function analyzeVideoFile(torrent, file, index, plex, { inspectMedia = tru
   }
 
   const destination = publicFile.destination
-  const verification = inspectMedia ? await verifyMediaFile(source) : undefined
   try {
     await stat(destination)
     if (await sameInode(source, destination)) {
@@ -276,14 +268,13 @@ async function analyzeVideoFile(torrent, file, index, plex, { inspectMedia = tru
         state: 'promoted',
         message: 'Already promoted',
         plexState: plexFileState(destination, plex),
-        verification,
         _source: source,
         _destination: destination,
       }
     }
-    return { ...publicFile, state: 'conflict', message: 'A different movie already uses this filename', verification, _source: source, _destination: destination }
+    return { ...publicFile, state: 'conflict', message: 'A different movie already uses this filename', _source: source, _destination: destination }
   } catch {
-    return { ...publicFile, verification, _source: source, _destination: destination }
+    return { ...publicFile, _source: source, _destination: destination }
   }
 }
 
@@ -294,15 +285,6 @@ async function analyzeTorrent(torrent, plex) {
   const plexIndexedCount = files.filter((file) => file.plexState === 'indexed').length
   const readyCount = files.filter((file) => file.state === 'ready').length
   const conflictCount = files.filter((file) => file.state === 'conflict').length
-  const verifiedCount = files.filter((file) => file.verification?.state === 'verified').length
-  const verificationCompatibleCount = files.filter((file) => file.verification?.state === 'compatible').length
-  const verificationReviewCount = files.filter((file) => file.verification?.state === 'review').length
-
-  let verificationState = 'unavailable'
-  if (files.length === 0) verificationState = 'none'
-  else if (verifiedCount === files.length) verificationState = 'verified'
-  else if (verificationReviewCount > 0) verificationState = 'review'
-  else if (verifiedCount + verificationCompatibleCount === files.length) verificationState = 'compatible'
 
   let promotionState = 'ready'
   if (files.length === 0) promotionState = 'empty'
@@ -332,10 +314,6 @@ async function analyzeTorrent(torrent, plex) {
     plexSyncState: promotedCount === 0 ? 'not-linked' : (plexIndexedCount === promotedCount ? 'indexed' : 'pending'),
     readyCount,
     conflictCount,
-    verificationState,
-    verifiedCount,
-    verificationCompatibleCount,
-    verificationReviewCount,
     files,
   }
 }
@@ -428,6 +406,72 @@ async function getCompletedTorrents(ids = undefined) {
   return result.torrents
 }
 
+function isSeedingDownload(torrent) {
+  return torrent.status === TRANSMISSION_SEEDING && torrent.percentDone >= 1 && /^[a-f0-9]{40}$/i.test(torrent.hashString)
+}
+
+export async function getLibraryItems({
+  hash, fileIndex, rpc = transmissionRpc, getPlex = getPlexState,
+  inspectFile = analyzeVideoFile, verifyFile = verifyMediaFile,
+} = {}) {
+  const [{ torrents = [] }, plex] = await Promise.all([
+    rpc('torrent-get', { fields: LIBRARY_FIELDS, ...(hash ? { ids: [hash] } : {}) }),
+    getPlex({ force: Boolean(hash) }),
+  ])
+  const seeding = torrents.filter((torrent) => isSeedingDownload(torrent) && (!hash || torrent.hashString === hash))
+  seeding.sort((a, b) => (b.doneDate || b.addedDate) - (a.doneDate || a.addedDate))
+
+  const groups = await Promise.all(seeding.map((torrent) => Promise.all(
+    (torrent.files || []).map(async (file, index) => {
+      if ((fileIndex !== undefined && index !== fileIndex) || !(file.bytesCompleted >= file.length)) return null
+      const video = await inspectFile(torrent, file, index, plex)
+      if (!video?._source) return null
+
+      const media = video.state === 'promoted' ? plex.indexedPaths.get(video._destination) : null
+      let playStatus = 'ready'
+      if (video.state !== 'promoted') playStatus = 'unpromoted'
+      else if (!plex.online) playStatus = 'offline'
+      else if (!media?.ratingKey) playStatus = 'indexing'
+      else if (media.offset === null) playStatus = 'multipart'
+
+      const item = {
+        id: `${torrent.hashString}:${index}`,
+        title: media?.title || (torrent.files.length === 1 ? torrent.name : path.parse(video.name).name),
+        year: Number(media?.year) || null,
+        name: video.name,
+        size: video.size,
+        completedAt: torrent.doneDate || torrent.addedDate,
+        playStatus,
+      }
+      if (hash) return { ...item, media }
+      const verification = await verifyFile(video._source)
+      return {
+        ...item,
+        verification: {
+          state: verification.state,
+          summary: verification.summary,
+          durationSeconds: verification.durationSeconds,
+          warnings: verification.warnings,
+        },
+      }
+    }),
+  )))
+  return { items: groups.flat().filter(Boolean), plexOnline: plex.online }
+}
+
+async function handleLibraryPlay(request, response) {
+  verifyMutationRequest(request)
+  const body = await readJsonBody(request)
+  const id = typeof body?.id === 'string' && /^([a-f0-9]{40}):(\d{1,8})$/i.exec(body.id)
+  if (!id) return sendJson(response, 400, { error: 'Select a valid Reel Library item.' })
+  if (!(await getMountState()).mounted) return sendJson(response, 409, { error: 'The expected storage drive is not mounted.' })
+
+  const { items: [item] } = await getLibraryItems({ hash: id[1], fileIndex: Number(id[2]) })
+  if (!item) return sendJson(response, 404, { error: 'This download is no longer seeding.' })
+  if (item.playStatus !== 'ready') return sendJson(response, 409, { error: 'This file is not ready in Plex. Refresh Reel Library and try again.' })
+  return sendJson(response, 200, await playInPlex(item.media))
+}
+
 async function linkPromotionFile(file) {
   const result = { index: file.index, name: file.name }
   try {
@@ -452,7 +496,7 @@ export async function autoPromoteVerifiedTorrent(torrent, {
   if (!(torrent.percentDone >= 1)) return []
 
   const analyzed = await Promise.all((torrent.files || []).map((file, index) => (
-    inspectFile(torrent, file, index, null, { inspectMedia: false })
+    inspectFile(torrent, file, index, null)
   )))
   const files = analyzed.filter(Boolean)
   const ready = files.filter((file) => file.state === 'ready')
@@ -611,6 +655,15 @@ function verifyMutationRequest(request) {
 
 export async function handleRelayApi(request, response, url) {
   try {
+    if (request.method === 'GET' && url.pathname === '/api/library') {
+      if (!(await getMountState()).mounted) return sendJson(response, 409, { error: 'The expected storage drive is not mounted.' })
+      return sendJson(response, 200, { ...await getLibraryItems(), csrfToken: CSRF_TOKEN })
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/library/play') {
+      return await handleLibraryPlay(request, response)
+    }
+
     if (request.method === 'GET' && url.pathname === '/api/relay/status') {
       const [storage, transmission, plex] = await Promise.all([getMountState(), getTransmissionState(), getPlexState()])
       return sendJson(response, 200, {
@@ -652,11 +705,6 @@ export async function handleRelayApi(request, response, url) {
       }
       const result = await removeTorrentAndData(body.torrentId)
       return sendJson(response, 200, result)
-    }
-
-    if (request.method === 'POST' && url.pathname === '/api/relay/play-akira-poc') {
-      verifyMutationRequest(request)
-      return sendJson(response, 200, await playAkiraPoc())
     }
 
     return sendJson(response, 404, { error: 'Relay endpoint not found.' })

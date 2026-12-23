@@ -1,6 +1,9 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import ReelToast from '../components/ReelToast.vue'
+import RefreshButton from '../components/RefreshButton.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
+import { moveViewTab } from '../view-navigation.js'
 
 const emit = defineEmits(['navigate'])
 
@@ -264,8 +267,7 @@ function moveFocus(direction) {
   const searchInputElement = visibleElement('.search-input')
   const searchButtonElement = visibleElement('.search-button')
   const radarNav = visibleElement('[data-view-nav="radar"]')
-  const relayNav = visibleElement('[data-view-nav="relay"]')
-  const refreshButton = visibleElement('.icon-button')
+  const refreshButton = visibleElement('[data-refresh-button]')
   const stateAction = visibleElement('[data-nav="state-action"]')
   const cards = [...document.querySelectorAll('.release-card:not(.skeleton-card)')]
 
@@ -274,9 +276,8 @@ function moveFocus(direction) {
     return
   }
 
-  if (current === radarNav || current === relayNav) {
-    if (direction === 'left') focusElement(radarNav)
-    if (direction === 'right') focusElement(relayNav)
+  if (current.matches('[data-view-nav]')) {
+    if (direction === 'left' || direction === 'right') moveViewTab(direction)
     if (direction === 'down') focusElement(searchButtonElement || stateAction || cards[0])
     return
   }
@@ -291,6 +292,7 @@ function moveFocus(direction) {
   if (current === searchButtonElement) {
     if (direction === 'up') focusElement(radarNav)
     if (direction === 'left') focusElement(searchInputElement)
+    if (direction === 'right') focusElement(refreshButton)
     if (direction === 'down') focusElement(stateAction || cards[0] || refreshButton)
     return
   }
@@ -382,7 +384,7 @@ onBeforeUnmount(() => {
     <div class="ambient ambient-one"></div>
     <div class="ambient ambient-two"></div>
 
-    <header class="topbar">
+    <header class="topbar universe-topbar">
       <div class="brand-lockup">
         <div class="radar-mark" aria-hidden="true">
           <span class="radar-sweep"></span>
@@ -427,7 +429,7 @@ onBeforeUnmount(() => {
           />
           <button
             v-if="searchInput"
-            class="clear-button"
+            class="clear-button reel-control"
             type="button"
             aria-label="Clear search"
             @click="showRecommended"
@@ -435,7 +437,7 @@ onBeforeUnmount(() => {
             ×
           </button>
         </div>
-        <button class="search-button" data-focusable data-nav="search-button" type="submit">
+        <button class="search-button reel-control" data-focusable data-nav="search-button" type="submit">
           Search
           <span aria-hidden="true">↗</span>
         </button>
@@ -460,12 +462,7 @@ onBeforeUnmount(() => {
         <div class="refresh-status">
           <span v-if="isRecommended" class="auto-refresh"><i></i> AUTO-REFRESH · 5 MIN</span>
           <span>{{ relativeTime(fetchedAt) }}</span>
-          <button class="icon-button" data-focusable data-nav="refresh" type="button" aria-label="Refresh feed" @click="retry">
-            <svg :class="{ spinning: refreshing }" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M20 6v5h-5"></path>
-              <path d="M18.2 15.5A7 7 0 1 1 19 9"></path>
-            </svg>
-          </button>
+          <RefreshButton :busy="loading || refreshing" @refresh="loadFeed({ silent: true })" />
         </div>
       </div>
 
@@ -485,7 +482,7 @@ onBeforeUnmount(() => {
           <h3>We couldn’t reach the feed</h3>
           <p>{{ error }}</p>
         </div>
-        <button class="primary-button" data-focusable data-nav="state-action" type="button" @click="retry">Try again</button>
+        <button class="primary-button reel-control" data-focusable data-nav="state-action" type="button" @click="retry">Try again</button>
       </div>
 
       <div v-else-if="!items.length" class="state-panel">
@@ -495,7 +492,7 @@ onBeforeUnmount(() => {
           <h3>Nothing showed up on the radar</h3>
           <p>Try a shorter title or a different spelling.</p>
         </div>
-        <button class="primary-button" data-focusable data-nav="state-action" type="button" @click="showRecommended">Back to Recommended</button>
+        <button class="primary-button reel-control" data-focusable data-nav="state-action" type="button" @click="showRecommended">Back to Recommended</button>
       </div>
 
       <div v-else class="release-grid">
@@ -504,7 +501,7 @@ onBeforeUnmount(() => {
           :key="item.id"
           :data-item-id="item.id"
           :data-card-index="index"
-          class="release-card"
+          class="release-card reel-panel"
           :class="item.avFit ? ['reel-certified', `certified-rank-${item.avFit.rank}`] : []"
           data-focusable
           type="button"
@@ -540,8 +537,8 @@ onBeforeUnmount(() => {
             <li v-for="match in libraryMatches" :key="match">{{ match }}</li>
           </ul>
           <div class="library-warning-actions">
-            <button class="transmission-button library-cancel" data-library-cancel type="button" @click="closeDetails">Cancel</button>
-            <button class="transmission-button" data-library-confirm type="button" :disabled="addingToTransmission" @click="addToTransmission(true)">Add anyway</button>
+            <button class="transmission-button library-cancel reel-control" data-library-cancel type="button" @click="closeDetails">Cancel</button>
+            <button class="transmission-button reel-control" data-library-confirm type="button" :disabled="addingToTransmission" @click="addToTransmission(true)">Add anyway</button>
           </div>
         </div>
         <div v-else class="detail-content">
@@ -552,7 +549,7 @@ onBeforeUnmount(() => {
                 REEL CERTIFIED <b>#{{ selectedItem.avFit.rank }}</b>
               </span>
             </div>
-            <button class="detail-close" data-focusable type="button" aria-label="Close details" @click="closeDetails">×</button>
+            <button class="detail-close reel-control" data-focusable type="button" aria-label="Close details" @click="closeDetails">×</button>
           </div>
           <p class="section-kicker">RELEASE DETAILS</p>
           <h2 id="detail-title">{{ selectedItem.title }}</h2>
@@ -571,7 +568,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <button
-              class="transmission-button"
+              class="transmission-button reel-control"
               data-focusable
               type="button"
               :disabled="addingToTransmission"
@@ -585,24 +582,7 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
-    <Transition name="radar-toast">
-      <div
-        v-if="toast"
-        class="radar-toast"
-        :class="toast.tone"
-        :role="toast.tone === 'error' ? 'alert' : 'status'"
-        :aria-live="toast.tone === 'error' ? 'assertive' : 'polite'"
-        aria-atomic="true"
-      >
-        <span class="radar-toast-icon" aria-hidden="true">
-          {{ toast.tone === 'pending' ? '↓' : toast.tone === 'success' ? '✓' : toast.tone === 'duplicate' ? '↻' : '!' }}
-        </span>
-        <div>
-          <strong>{{ toast.title }}</strong>
-          <p>{{ toast.message }}</p>
-        </div>
-      </div>
-    </Transition>
+    <ReelToast :toast="toast" />
   </main>
 </template>
 

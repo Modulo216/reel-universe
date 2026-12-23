@@ -1,8 +1,10 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
+import ReelToast from '../components/ReelToast.vue'
+import RefreshButton from '../components/RefreshButton.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
 import { needsFastDownloadRefresh, normalizedDownloadPercent } from '../relay-downloads.js'
+import { moveViewTab } from '../view-navigation.js'
 
 const emit = defineEmits(['navigate'])
 
@@ -13,7 +15,6 @@ const loading = ref(true)
 const refreshing = ref(false)
 const promoting = ref(false)
 const removing = ref(false)
-const playingAkiraPoc = ref(false)
 const error = ref('')
 const confirmTorrent = ref(null)
 const removeConfirmTorrent = ref(null)
@@ -72,22 +73,6 @@ async function fetchJson(url, options) {
   const payload = await response.json().catch(() => ({}))
   if (!response.ok && response.status !== 207) throw new Error(payload.error || `Request failed (${response.status})`)
   return payload
-}
-
-async function playAkiraPoc() {
-  if (playingAkiraPoc.value) return
-  playingAkiraPoc.value = true
-  try {
-    await fetchJson('/api/relay/play-akira-poc', {
-      method: 'POST',
-      headers: { 'X-CSRF-Token': status.value?.csrfToken || '' },
-    })
-    showToast('Akira playback started in the native Plex app.')
-  } catch (requestError) {
-    showToast(requestError.message, 'error')
-  } finally {
-    playingAkiraPoc.value = false
-  }
 }
 
 function syncSelections() {
@@ -345,10 +330,6 @@ function relayStatusTone(torrent) {
   return 'ready'
 }
 
-function promotedMediaSummary(torrent) {
-  return [...new Set(torrent.files.map((file) => file.verification?.summary).filter(Boolean))].join('  •  ')
-}
-
 function fileStateLabel(file) {
   if (file.state === 'promoted') {
     if (file.plexState === 'indexed') return 'In Plex'
@@ -386,10 +367,8 @@ function focusRelayLanding() {
 
 function moveRelayFocus(direction) {
   const current = document.activeElement
-  const radarNav = document.querySelector('[data-view-nav="radar"]')
   const relayNav = document.querySelector('[data-view-nav="relay"]')
-  const refreshButton = document.querySelector('.refresh-button:not(:disabled)')
-  const pocButton = document.querySelector('[data-play-akira-poc]:not(:disabled)')
+  const refreshButton = document.querySelector('[data-refresh-button]')
   const cards = visibleElements('[data-download-card], [data-relay-card]')
   const actions = visibleElements('[data-relay-action]')
   const modalActions = visibleElements('[data-modal-action]')
@@ -412,31 +391,22 @@ function moveRelayFocus(direction) {
     return
   }
 
-  if (current === radarNav || current === relayNav) {
-    if (direction === 'left') focusElement(radarNav)
-    if (direction === 'right') focusElement(relayNav)
+  if (current.matches('[data-view-nav]')) {
+    if (direction === 'left' || direction === 'right') moveViewTab(direction)
     if (direction === 'up') focusElement(refreshButton)
-    if (direction === 'down') focusElement(pocButton || cards[0] || actions[0] || refreshButton)
+    if (direction === 'down') focusElement(cards[0] || actions[0] || refreshButton)
     return
   }
 
   if (current === refreshButton) {
     if (direction === 'up') focusElement(relayNav)
-    if (direction === 'down') focusElement(pocButton || cards[0] || actions[0])
-    return
-  }
-
-  if (current === pocButton) {
-    if (direction === 'up') focusElement(relayNav)
     if (direction === 'down') focusElement(cards[0] || actions[0])
-    if (direction === 'left') focusElement(radarNav)
-    if (direction === 'right') focusElement(refreshButton || relayNav)
     return
   }
 
   const cardIndex = cards.indexOf(current)
   if (cardIndex !== -1) {
-    if (direction === 'up') focusElement(cardIndex === 0 ? (pocButton || relayNav) : cards[cardIndex - 1])
+    if (direction === 'up') focusElement(cardIndex === 0 ? relayNav : cards[cardIndex - 1])
     if (direction === 'down') focusElement(cards[Math.min(cards.length - 1, cardIndex + 1)])
     if (direction === 'left') focusElement(relayNav)
     if (direction === 'right') {
@@ -517,7 +487,7 @@ onBeforeUnmount(() => {
     <div class="ambient ambient-two"></div>
     <div class="grid-glow"></div>
 
-    <header class="topbar">
+    <header class="topbar universe-topbar">
       <div class="brand" aria-label="Reel Relay">
         <span class="brand-mark relay-mark">
           <svg viewBox="0 0 32 32" aria-hidden="true"><path d="m12 9 11 7-11 7V9Z" /></svg>
@@ -546,19 +516,6 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <section class="plex-poc-strip" aria-label="Temporary Play in Plex proof of concept">
-      <button
-        class="plex-poc-button"
-        data-play-akira-poc
-        type="button"
-        :disabled="playingAkiraPoc || !status"
-        @click="playAkiraPoc"
-      >
-        <span aria-hidden="true">▶</span>
-        {{ playingAkiraPoc ? 'Launching Plex…' : 'Play Akira (POC)' }}
-      </button>
-    </section>
-
     <main>
       <section class="relay-overview">
         <div>
@@ -566,10 +523,7 @@ onBeforeUnmount(() => {
           <h1>Ready to relay</h1>
         </div>
 
-        <button class="refresh-button" :class="{ spinning: refreshing }" :disabled="refreshing" @click="loadData({ quiet: true })">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7" /></svg>
-          <span>{{ refreshing ? 'Syncing' : 'Refresh' }}</span>
-        </button>
+        <RefreshButton :busy="loading || refreshing" @refresh="loadData({ quiet: true })" />
       </section>
 
       <section class="stat-grid" aria-label="Media summary">
@@ -606,7 +560,7 @@ onBeforeUnmount(() => {
           <article
             v-for="download in downloads"
             :key="download.id"
-            class="download-card"
+            class="download-card reel-panel"
             :class="downloadTone(download)"
             data-download-card
             tabindex="0"
@@ -660,7 +614,7 @@ onBeforeUnmount(() => {
           <div v-if="error" class="notice error-notice">
             <span>!</span>
             <div><strong>Relay unavailable</strong><p>{{ error }}</p></div>
-            <button data-relay-action @click="loadData()">Try again</button>
+            <button class="reel-control" data-relay-action @click="loadData()">Try again</button>
           </div>
 
           <div v-if="loading" class="skeleton-list" aria-label="Loading downloads">
@@ -691,19 +645,16 @@ onBeforeUnmount(() => {
           <article
             v-for="torrent in section.torrents"
             :key="torrent.id"
-            class="torrent-card"
+            class="torrent-card reel-panel"
             :class="[`state-${torrent.promotionState}`, { 'compact-promoted': torrent.promotionState === 'promoted', 'reel-cleared': torrent.removalClearance?.eligible }]"
             data-relay-card
             tabindex="0"
           >
-            <ReelVerifiedSeal v-if="torrent.verificationState === 'verified'" />
-
             <div class="torrent-header">
               <div class="torrent-title-wrap">
                 <div class="torrent-badges">
                   <span class="state-badge" :class="relayStatusTone(torrent)">{{ relayStatusLabel(torrent) }}</span>
                   <span v-if="torrent.promotionState !== 'promoted'" class="file-count">{{ torrent.files.length }} video{{ torrent.files.length === 1 ? '' : 's' }}</span>
-                  <span v-if="torrent.verificationState === 'review'" class="verification-badge review">REVIEW MEDIA <b>!</b></span>
                 </div>
                 <h3>{{ torrent.name }}</h3>
                 <p class="torrent-meta">
@@ -721,24 +672,16 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div
-              v-if="torrent.promotionState === 'promoted' && promotedMediaSummary(torrent)"
-              class="promoted-media-details"
-              :class="torrent.verificationState"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM8 3v3m8-3v3M8 18v3m8-3v3" /></svg>
-              <span>{{ promotedMediaSummary(torrent) }}</span>
-            </div>
-
             <div v-if="torrent.promotionState !== 'promoted' && torrent.files.length" class="file-list">
               <button
                 v-for="file in torrent.files"
                 :key="file.index"
                 type="button"
                 data-relay-action
-                class="file-row"
+                class="file-row reel-control"
                 :class="[`file-${file.state}`, { selected: selections[torrent.id]?.has(file.index) }]"
                 :disabled="file.state !== 'ready'"
+                :aria-pressed="file.state === 'ready' ? Boolean(selections[torrent.id]?.has(file.index)) : undefined"
                 @click="toggleSelection(torrent.id, file.index)"
               >
                 <span class="checkbox" aria-hidden="true">
@@ -748,8 +691,7 @@ onBeforeUnmount(() => {
                 </span>
                 <span class="file-copy">
                   <strong>{{ file.name }}</strong>
-                  <small v-if="file.verification" class="verification-summary" :class="file.verification.state">{{ file.verification.summary }}</small>
-                  <small v-else>{{ file.relativePath }}</small>
+                  <small>{{ file.relativePath }}</small>
                 </span>
                 <span class="file-meta">
                   <strong>{{ formatBytes(file.size) }}</strong>
@@ -769,7 +711,7 @@ onBeforeUnmount(() => {
               <div class="torrent-actions">
                 <button
                   v-if="torrent.readyCount"
-                  class="promote-button"
+                  class="promote-button reel-control"
                   data-relay-action
                   :disabled="!selectedIndexes(torrent.id).length"
                   @click="openConfirmation(torrent)"
@@ -778,7 +720,7 @@ onBeforeUnmount(() => {
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
                 </button>
                 <button
-                  class="remove-button"
+                  class="remove-button reel-control"
                   :class="{ cleared: torrent.removalClearance?.eligible }"
                   data-relay-action
                   :data-remove-torrent="torrent.id"
@@ -813,8 +755,8 @@ onBeforeUnmount(() => {
           <div class="modal-torrent">{{ confirmTorrent.name }}</div>
           <p class="modal-footnote">The torrent files stay exactly where they are, so Transmission can continue seeding.</p>
           <div class="modal-actions">
-            <button class="secondary-button" data-modal-action="cancel" :disabled="promoting" @click="closeConfirmation">Cancel</button>
-            <button class="promote-button" data-modal-action="confirm" :disabled="promoting" @click="promoteTorrent">
+            <button class="secondary-button reel-control" data-modal-action="cancel" :disabled="promoting" @click="closeConfirmation">Cancel</button>
+            <button class="promote-button reel-control" data-modal-action="confirm" :disabled="promoting" @click="promoteTorrent">
               {{ promoting ? 'Promoting…' : 'Yes, promote' }}
               <svg v-if="!promoting" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
             </button>
@@ -826,7 +768,7 @@ onBeforeUnmount(() => {
     <Transition name="modal">
       <div v-if="removeConfirmTorrent" class="modal-backdrop" @click.self="closeRemoveConfirmation">
         <section class="confirm-modal remove-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="remove-confirm-title">
-          <button class="modal-icon danger modal-close-button" data-modal-close type="button" aria-label="Close removal confirmation" @click="closeRemoveConfirmation">×</button>
+          <button class="modal-icon danger modal-close-button reel-control" data-modal-close type="button" aria-label="Close removal confirmation" @click="closeRemoveConfirmation">×</button>
           <p class="section-kicker danger-kicker">PERMANENT REMOVAL</p>
           <h2 id="remove-confirm-title">Remove torrent and data?</h2>
           <p class="modal-description">Transmission will stop tracking this torrent and permanently delete its downloaded data:</p>
@@ -837,8 +779,8 @@ onBeforeUnmount(() => {
           </div>
           <p class="modal-footnote"><strong>Promoted movie links under /storage/movies are preserved</strong> and remain available to Plex.</p>
           <div class="modal-actions">
-            <button class="secondary-button" data-modal-action data-remove-modal-action="cancel" :disabled="removing" @click="closeRemoveConfirmation">Cancel</button>
-            <button class="danger-button" data-modal-action data-remove-modal-action="confirm" :disabled="removing" @click="removeTorrentData">
+            <button class="secondary-button reel-control" data-modal-action data-remove-modal-action="cancel" :disabled="removing" @click="closeRemoveConfirmation">Cancel</button>
+            <button class="danger-button reel-control" data-modal-action data-remove-modal-action="confirm" :disabled="removing" @click="removeTorrentData">
               {{ removing ? 'Removing…' : 'Remove torrent + data' }}
             </button>
           </div>
@@ -846,24 +788,7 @@ onBeforeUnmount(() => {
       </div>
     </Transition>
 
-    <Transition name="relay-toast">
-      <div
-        v-if="toast"
-        class="relay-toast"
-        :class="toast.tone"
-        :role="toast.tone === 'error' ? 'alert' : 'status'"
-        :aria-live="toast.tone === 'error' ? 'assertive' : 'polite'"
-        aria-atomic="true"
-      >
-        <span class="relay-toast-icon" aria-hidden="true">
-          {{ toast.tone === 'success' ? '✓' : toast.tone === 'warning' ? '!' : '×' }}
-        </span>
-        <div>
-          <strong>{{ toast.title }}</strong>
-          <p>{{ toast.message }}</p>
-        </div>
-      </div>
-    </Transition>
+    <ReelToast :toast="toast" />
   </div>
 </template>
 
