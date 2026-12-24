@@ -141,39 +141,71 @@ main {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 10px 28px rgba(51, 176, 229, 0.12);
 }
 
-.relay-mark::before,
-.relay-mark::after {
+.relay-mark-transfer {
+  position: relative;
+  width: 62%;
+  height: 62%;
+  color: var(--cyan);
+}
+
+.relay-mark-file {
   position: absolute;
-  inset: 4px;
-  border: 1px solid rgba(98, 231, 255, 0.55);
-  border-radius: 50%;
+  top: 6%;
+  left: 40%;
+  width: 41%;
+  height: 55%;
+  border-radius: 2px;
+  background: currentColor;
+  clip-path: polygon(0 0, 69% 0, 100% 25%, 100% 100%, 0 100%);
+  animation: relay-file-drop 3.4s ease-in-out infinite;
+}
+
+.relay-mark-file::after {
+  position: absolute;
+  top: 37%;
+  left: 24%;
+  width: 48%;
+  height: 2px;
+  border-radius: 99px;
+  background: #18516d;
   content: '';
-  pointer-events: none;
-  animation: relay-signal 2.8s ease-out infinite;
 }
 
-.relay-mark::after {
-  animation-delay: 1.4s;
+.relay-mark-folder {
+  position: absolute;
+  right: 0;
+  bottom: 8%;
+  left: 0;
+  height: 42%;
+  border: 2px solid currentColor;
+  border-radius: 4px;
+  background: #123044;
+  animation: relay-folder-receive 3.4s ease-in-out infinite;
 }
 
-.relay-mark svg {
-  animation: relay-launch 2.8s ease-in-out infinite;
+.relay-mark-folder::before {
+  position: absolute;
+  top: -6px;
+  left: -2px;
+  width: 38%;
+  height: 6px;
+  border: 2px solid currentColor;
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  background: inherit;
+  content: '';
 }
 
-@keyframes relay-signal {
-  0% { transform: scale(0.45); opacity: 0.9; }
-  75%, 100% { transform: scale(1.65); opacity: 0; }
+@keyframes relay-file-drop {
+  0%, 40% { transform: translateY(0); opacity: 1; }
+  62%, 79% { transform: translateY(77%); opacity: 0; }
+  80% { transform: translateY(-15%); opacity: 0; }
+  97%, 100% { transform: translateY(0); opacity: 1; }
 }
 
-@keyframes relay-launch {
-  0%, 100% { transform: translateX(-1px); }
-  50% { transform: translateX(3px); }
-}
-
-.brand-mark svg {
-  width: 34px;
-  fill: var(--cyan);
-  filter: drop-shadow(0 0 8px rgba(98, 231, 255, 0.45));
+@keyframes relay-folder-receive {
+  0%, 51%, 82%, 100% { box-shadow: none; }
+  63% { box-shadow: 0 0 12px rgba(98, 231, 255, 0.55); }
 }
 
 .brand strong,

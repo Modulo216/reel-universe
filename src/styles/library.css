@@ -41,6 +41,7 @@
 }
 
 .library-mark {
+  position: relative;
   display: grid;
   width: 60px;
   height: 60px;
@@ -49,9 +50,48 @@
   place-items: center;
   border: 1px solid rgba(255, 201, 117, 0.28);
   border-radius: 18px;
-  color: var(--gold);
   background: linear-gradient(145deg, #3b2b17, #21180f);
-  font-size: 25px;
+}
+
+.library-mark::before,
+.library-mark::after {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  bottom: 4px;
+  left: 4px;
+  border: 1px solid rgba(255, 201, 117, 0.55);
+  border-radius: 50%;
+  content: '';
+  pointer-events: none;
+  animation: library-signal 2.8s ease-out infinite;
+}
+
+.library-mark::after {
+  animation-delay: 1.4s;
+}
+
+.library-mark svg {
+  width: 56%;
+  fill: var(--gold);
+  filter: drop-shadow(0 0 8px rgba(255, 201, 117, 0.45));
+  animation: library-launch 2.8s ease-in-out infinite;
+}
+
+@keyframes library-signal {
+  0% { transform: scale(0.45); opacity: 0.9; }
+  75%, 100% { transform: scale(1.65); opacity: 0; }
+}
+
+@keyframes library-launch {
+  0%, 100% { transform: translateX(-1px); }
+  50% { transform: translateX(3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .library-mark::before,
+  .library-mark svg { animation: none; }
+  .library-mark::after { display: none; }
 }
 
 .library-topbar-status {
@@ -325,7 +365,7 @@
   .library-card-layout { grid-template-columns: 80px minmax(0, 1fr); gap: 12px; }
   .library-brand strong { font-size: 25px; }
   .library-brand small { font-size: 11px; }
-  .library-mark { width: 42px; height: 42px; flex: 0 0 42px; margin-right: 9px; font-size: 18px; }
+  .library-mark { width: 42px; height: 42px; flex: 0 0 42px; margin-right: 9px; }
   .library-connection { display: none; }
   .library-topbar-status time { font-size: 16px; }
   .library-backdrop { padding: 14px; }

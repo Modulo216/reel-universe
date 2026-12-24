@@ -203,7 +203,9 @@ onBeforeUnmount(() => {
   <main class="library-view">
     <header class="universe-topbar library-topbar">
       <div class="library-brand">
-        <span class="library-mark" aria-hidden="true">▶</span>
+        <span class="library-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><path d="m12 9 11 7-11 7V9Z" /></svg>
+        </span>
         <div><small>WATCH ON PLEX</small><strong>Reel Library</strong></div>
       </div>
       <ViewSwitcher active="library" @navigate="emit('navigate', $event)" />

@@ -489,8 +489,11 @@ onBeforeUnmount(() => {
 
     <header class="topbar universe-topbar">
       <div class="brand" aria-label="Reel Relay">
-        <span class="brand-mark relay-mark">
-          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="m12 9 11 7-11 7V9Z" /></svg>
+        <span class="brand-mark" aria-hidden="true">
+          <span class="relay-mark-transfer">
+            <span class="relay-mark-file"></span>
+            <span class="relay-mark-folder"></span>
+          </span>
         </span>
         <span>
           <small>Transmission → Movies</small>
