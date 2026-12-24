@@ -3,22 +3,19 @@ import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import WebSocket from 'ws'
+import { playbackPairingFile } from './playback-devices.js'
 
-const TV_IP = '192.168.0.213'
-const SSAP_URL = `wss://${TV_IP}:3001`
-const SSAP_KEY_FILE = process.env.LG_SSAP_KEY_FILE || path.join(homedir(), '.config/reel-universe/lg-tv-client-key')
 const SSAP_CERT_FILE = process.env.LG_SSAP_CERT_FILE || new URL('./lg-tv-ssap.pem', import.meta.url)
 const PLEX_BASE_URL = 'http://127.0.0.1:32400'
 const PLEX_TOKEN_FILE = process.env.PLEX_TOKEN_FILE || path.join(homedir(), '.config/reel-relay/plex-token')
 const PLEX_CLIENT_ID = 'reel-universe'
-const PLEX_TARGET_CLIENT_ID = 'vxpcjwh4xmrqhd6xy9iq9up2'
 const PLEX_SERVER_ADDRESS = '192.168.0.25'
 const PLEX_COLD_READY_DELAY_MS = 10_000
 const PLEX_CLIENT_READY_ATTEMPTS = 15
 const MAX_POSTER_BYTES = 1024 * 1024
 
 let requestSequence = Math.floor(Date.now() / 1000) % 2_000_000_000
-let playbackRun = null
+const playbackRuns = new Set()
 
 const SSAP_MANIFEST = {
   manifestVersion: 1,
@@ -39,19 +36,19 @@ function nextCommandId() {
   return String(requestSequence)
 }
 
-async function readClientKey() {
+async function readClientKey(keyFile) {
   try {
-    return (await readFile(SSAP_KEY_FILE, 'utf8')).trim()
+    return (await readFile(keyFile, 'utf8')).trim()
   } catch (error) {
     if (error.code === 'ENOENT') return ''
     throw error
   }
 }
 
-async function saveClientKey(key) {
-  await mkdir(path.dirname(SSAP_KEY_FILE), { recursive: true, mode: 0o700 })
-  await writeFile(SSAP_KEY_FILE, `${key}\n`, { mode: 0o600 })
-  await chmod(SSAP_KEY_FILE, 0o600)
+async function saveClientKey(keyFile, key) {
+  await mkdir(new URL('.', keyFile), { recursive: true, mode: 0o700 })
+  await writeFile(keyFile, `${key}\n`, { mode: 0o600 })
+  await chmod(keyFile, 0o600)
 }
 
 function responseError(message) {
@@ -106,12 +103,13 @@ class SsapClient {
   }
 }
 
-async function connectSsap() {
-  const [clientKey, certificate] = await Promise.all([readClientKey(), readFile(SSAP_CERT_FILE)])
+async function connectSsap(tv) {
+  const keyFile = playbackPairingFile(tv.id)
+  const [clientKey, certificate] = await Promise.all([readClientKey(keyFile), readFile(SSAP_CERT_FILE)])
   const fingerprint = new X509Certificate(certificate).fingerprint256
 
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(SSAP_URL, {
+    const socket = new WebSocket(`wss://${tv.address}:3001`, {
       ca: certificate,
       allowPartialTrustChain: true,
       rejectUnauthorized: true,
@@ -179,7 +177,7 @@ async function connectSsap() {
       const newKey = message.payload?.['client-key']
       if (typeof newKey === 'string' && newKey) {
         try {
-          if (newKey !== clientKey) await saveClientKey(newKey)
+          if (newKey !== clientKey) await saveClientKey(keyFile, newKey)
         } catch (saveError) {
           fail(playbackError(`Could not save the LG pairing key: ${saveError.message}`))
           return
@@ -194,7 +192,7 @@ async function connectSsap() {
 
       if (!prompted) {
         prompted = true
-        console.info('[Reel Library] Awaiting LG TV pairing approval.')
+        console.info(`[Reel Library] Awaiting LG TV pairing approval on ${tv.id}.`)
       }
     })
 
@@ -216,8 +214,8 @@ export function findPlexApp(apps) {
   }) || null
 }
 
-async function launchPlexViaSsap() {
-  const client = await connectSsap()
+export async function launchPlexViaSsap(tv) {
+  const client = await connectSsap(tv)
 
   try {
     const list = await client.request('ssap://com.webos.applicationManager/listApps')
@@ -286,7 +284,7 @@ export async function plexRequest(pathname, {
   method = 'GET',
   query = {},
   token,
-  targetClient = false,
+  targetClient,
   fetchImpl = fetch,
 } = {}) {
   const url = new URL(pathname, PLEX_BASE_URL)
@@ -303,7 +301,7 @@ export async function plexRequest(pathname, {
     'X-Plex-Product': 'Reel Universe',
     'X-Plex-Version': '3.0.0',
   }
-  if (targetClient) headers['X-Plex-Target-Client-Identifier'] = PLEX_TARGET_CLIENT_ID
+  if (targetClient) headers['X-Plex-Target-Client-Identifier'] = targetClient
 
   const response = await fetchImpl(url, {
     method,
@@ -320,18 +318,18 @@ export async function plexRequest(pathname, {
   return payload
 }
 
-async function waitForTargetPlexClient({ token, requestPlex, wait }) {
+async function waitForTargetPlexClient({ targetClient, token, requestPlex, wait }) {
   for (let attempt = 1; attempt <= PLEX_CLIENT_READY_ATTEMPTS; attempt += 1) {
-    const clients = await requestPlex('/clients', { token, targetClient: false })
+    const clients = await requestPlex('/clients', { token })
     const servers = clients?.MediaContainer?.Server
     const available = Array.isArray(servers) ? servers : servers ? [servers] : []
-    if (available.some((client) => client.machineIdentifier === PLEX_TARGET_CLIENT_ID)) return
+    if (available.some((client) => client.machineIdentifier === targetClient)) return
     if (attempt < PLEX_CLIENT_READY_ATTEMPTS) await wait(1_000)
   }
   throw playbackError('Plex on the LG TV did not become ready after launch.', 504)
 }
 
-async function runPlayback({ ratingKey, mediaIndex, offset = 0 }, {
+async function runPlayback({ ratingKey, mediaIndex, offset = 0 }, tv, {
   launchPlex = launchPlexViaSsap,
   requestPlex = plexRequest,
   readToken = readPlexToken,
@@ -343,9 +341,9 @@ async function runPlayback({ ratingKey, mediaIndex, offset = 0 }, {
   const machineIdentifier = identity?.MediaContainer?.machineIdentifier
   if (typeof machineIdentifier !== 'string' || !machineIdentifier) throw playbackError('Plex did not return a server identifier.')
 
-  const launch = await launchPlex()
+  const launch = await launchPlex(tv)
   if (launch.coldStart) await wait(PLEX_COLD_READY_DELAY_MS)
-  await waitForTargetPlexClient({ token, requestPlex, wait })
+  await waitForTargetPlexClient({ targetClient: tv.plexClientId, token, requestPlex, wait })
 
   const key = `/library/metadata/${ratingKey}`
   const queue = await requestPlex('/playQueues', {
@@ -363,7 +361,7 @@ async function runPlayback({ ratingKey, mediaIndex, offset = 0 }, {
 
   await requestPlex('/player/playback/playMedia', {
     token,
-    targetClient: true,
+    targetClient: tv.plexClientId,
     query: {
       commandID: nextCommandId(),
       type: 'video',
@@ -378,16 +376,16 @@ async function runPlayback({ ratingKey, mediaIndex, offset = 0 }, {
     },
   })
 
-  console.info(`[Reel Library] Plex accepted playback for queue ${queueId} (${launch.coldStart ? 'cold' : 'warm'} launch).`)
+  console.info(`[Reel Library] Plex accepted playback on ${tv.id} for queue ${queueId} (${launch.coldStart ? 'cold' : 'warm'} launch).`)
   return { ok: true }
 }
 
-export async function playInPlex(media, options) {
-  if (playbackRun) throw playbackError('Plex is already starting playback.', 409)
-  playbackRun = runPlayback(media, options)
+export async function playInPlex(media, tv, options) {
+  if (playbackRuns.has(tv.id)) throw playbackError('Plex is already starting playback on this TV.', 409)
+  playbackRuns.add(tv.id)
   try {
-    return await playbackRun
+    return await runPlayback(media, tv, options)
   } finally {
-    playbackRun = null
+    playbackRuns.delete(tv.id)
   }
 }

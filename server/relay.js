@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 import path from 'node:path'
 import { verifyMediaFile } from './media-verification.js'
 import { MOVIE_DIR } from './movie-library.js'
+import { resolvePlaybackTv } from './playback-devices.js'
 import { fetchPlexPoster, isPlexPosterPath, playInPlex, plexRequest } from './plex-playback.js'
 
 const execFileAsync = promisify(execFile)
@@ -492,12 +493,13 @@ async function handleLibraryPlay(request, response) {
   const body = await readJsonBody(request)
   const id = typeof body?.id === 'string' && /^([a-f0-9]{40}):(\d{1,8})$/i.exec(body.id)
   if (!id) return sendJson(response, 400, { error: 'Select a valid Reel Library item.' })
+  const tv = await resolvePlaybackTv(request.socket.remoteAddress)
   if (!(await getMountState()).mounted) return sendJson(response, 409, { error: 'The expected storage drive is not mounted.' })
 
   const { items: [item] } = await getLibraryItems({ hash: id[1], fileIndex: Number(id[2]) })
   if (!item) return sendJson(response, 404, { error: 'This download is no longer seeding.' })
   if (item.playStatus !== 'ready') return sendJson(response, 409, { error: 'This file is not ready in Plex. Refresh Reel Library and try again.' })
-  return sendJson(response, 200, await playInPlex(item.media))
+  return sendJson(response, 200, await playInPlex(item.media, tv))
 }
 
 async function linkPromotionFile(file) {
@@ -675,9 +677,8 @@ function verifyMutationRequest(request) {
   }
 
   const origin = request.headers.origin
-  if (origin) {
-    const originHost = new URL(origin).host
-    if (originHost !== request.headers.host) throw Object.assign(new Error('Cross-origin requests are not allowed.'), { statusCode: 403 })
+  if (origin && (!URL.canParse(origin) || new URL(origin).host !== request.headers.host)) {
+    throw Object.assign(new Error('Cross-origin requests are not allowed.'), { statusCode: 403 })
   }
 }
 

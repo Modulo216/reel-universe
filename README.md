@@ -22,7 +22,7 @@ The standalone Reel Radar V1 MVP remains available at Git tag `v1.0.0`.
 - Torrent removal is limited to completed downloads under `/storage/torrents/complete`; promoted hard links under `/storage/movies` are never targeted.
 - Relay accepts only `.mkv`, `.mp4`, and `.avi` files over 300 MiB and uses hard links so Transmission can continue seeding without duplicate storage.
 - Promotion requests require a same-origin CSRF token.
-- Library playback rechecks the selected torrent and movie path on the Pi. SSAP uses the TV certificate in `server/lg-tv-ssap.pem`, which can be overridden with `LG_SSAP_CERT_FILE`.
+- Library playback rechecks the selected torrent and movie path on the Pi. The Pi identifies the requesting TV using its LAN hardware address and checks the LG SSAP certificate. Override the certificate with `LG_SSAP_CERT_FILE` if needed.
 
 ## Next-phase notes
 
@@ -70,6 +70,18 @@ The deployment preserves the Pi's `config/`, `run/`, `node_modules/`, and packag
 Before the first Reel Library deploy on an existing Pi, install its server dependency from the deployed project directory with `npm install --no-save --ignore-scripts ws@8.23.4`. Then run the normal deployment from the Mac.
 
 Reel Cleared defaults to fully promoted torrents that have seeded for 14 days or reached ratio 1.0. Optional persistent overrides can be placed on the Pi in `config/reel-clear-seed-days` and `config/reel-clear-ratio`; deployment preserves both files. The equivalent runtime variables are `REEL_CLEAR_SEED_DAYS` and `REEL_CLEAR_RATIO`.
+
+### Play in Plex on multiple TVs
+
+Put the enrolled TVs in `config/playback-tvs.json` on the Pi. Each TV needs a unique ID, the hardware address of its LAN interface, and the native Plex client's `machineIdentifier` from the Plex server's `/clients` response while Plex is open on that TV.
+
+```json
+[
+  { "id": "living-room", "mac": "00:11:22:33:44:55", "plexClientId": "living-room-plex-id" }
+]
+```
+
+The Pi and TVs must be on the same IPv4 LAN so the Pi can look up each TV's hardware address from the address that made the playback request. DHCP can assign a new IP without changing the configuration. Update the hardware address if a TV switches between Wi-Fi and Ethernet. Confirm LG's connection prompt on the first launch. SSAP keys are stored separately as `config/playback-<id>.key` on the Pi and are preserved across deploys.
 
 ## webOS launcher
 
