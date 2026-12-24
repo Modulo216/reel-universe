@@ -4,7 +4,8 @@ import vue from '@vitejs/plugin-vue'
 export default defineConfig({
   plugins: [vue()],
   build: {
-    target: 'chrome108',
+    // The 2020 LG GX runs Chromium 68 on webOS 5.x.
+    target: 'chrome68',
   },
   server: {
     proxy: {

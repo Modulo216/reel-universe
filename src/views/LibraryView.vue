@@ -113,6 +113,9 @@ async function playSelected() {
   try {
     await readJson('/api/library/play', {
       method: 'POST',
+      // Chromium 68 sends an opaque Origin for the default no-referrer policy.
+      mode: 'same-origin',
+      referrerPolicy: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken.value },
       body: JSON.stringify({ id: item.id }),
     })
@@ -234,13 +237,15 @@ onBeforeUnmount(() => {
           @click="openDetails(item)"
         >
           <ReelVerifiedSeal v-if="item.verification?.state === 'verified'" />
-          <LibraryPoster :src="item.posterUrl" />
-          <span class="library-card-copy">
-            <span class="library-card-title">{{ item.title }}</span>
-            <span v-if="item.verification?.summary" class="library-av">{{ item.verification.summary }}</span>
-            <span class="library-card-meta">{{ fileDetails(item) }}</span>
-            <span class="library-card-action" :class="{ ready: item.playStatus === 'ready' }">
-              {{ item.playStatus === 'ready' ? 'Details ›' : playLabels[item.playStatus] }}
+          <span class="library-card-layout">
+            <LibraryPoster :src="item.posterUrl" />
+            <span class="library-card-copy">
+              <span class="library-card-title">{{ item.title }}</span>
+              <span v-if="item.verification?.summary" class="library-av">{{ item.verification.summary }}</span>
+              <span class="library-card-meta">{{ fileDetails(item) }}</span>
+              <span class="library-card-action" :class="{ ready: item.playStatus === 'ready' }">
+                {{ item.playStatus === 'ready' ? 'Details ›' : playLabels[item.playStatus] }}
+              </span>
             </span>
           </span>
         </button>

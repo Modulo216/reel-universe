@@ -51,21 +51,24 @@ button {
 }
 
 @media (hover: hover) {
-  :is(.reel-control, .reel-panel):not(:disabled):not([aria-disabled="true"]):hover {
+  .reel-control:not(:disabled):not([aria-disabled="true"]):hover,
+  .reel-panel:hover {
     border-color: rgba(var(--interaction-rgb), 0.55);
     box-shadow: 0 0 0 2px rgba(var(--interaction-rgb), 0.13), var(--interaction-depth);
     transform: var(--interaction-offset) translateY(-2px);
   }
 }
 
-:is(.reel-control, .reel-panel):not(:disabled):focus {
+.reel-control:focus,
+.reel-panel:focus {
   border-color: rgba(var(--interaction-rgb), 0.9);
   outline: 3px solid rgba(var(--interaction-rgb), 0.8);
   outline-offset: 3px;
   box-shadow: 0 0 0 6px rgba(var(--interaction-rgb), 0.12), var(--interaction-depth);
 }
 
-:is(.reel-control, .reel-panel):not(:disabled):not([aria-disabled="true"]):active {
+.reel-control:not(:disabled):not([aria-disabled="true"]):active,
+.reel-panel:active {
   border-color: rgb(var(--interaction-rgb));
   box-shadow: 0 0 0 2px rgba(var(--interaction-rgb), 0.2), 0 4px 14px rgba(0, 0, 0, 0.3);
   transform: var(--interaction-offset) scale(0.986);
@@ -75,7 +78,10 @@ button {
   .reel-control,
   .reel-panel { transition: none; }
 
-  :is(.reel-control, .reel-panel):not(:disabled):not([aria-disabled="true"]):is(:hover, :active) {
+  .reel-control:not(:disabled):not([aria-disabled="true"]):hover,
+  .reel-control:not(:disabled):not([aria-disabled="true"]):active,
+  .reel-panel:hover,
+  .reel-panel:active {
     transform: var(--interaction-offset);
   }
 }
@@ -84,14 +90,13 @@ button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: clamp(12px, 1.5vw, 26px);
+  gap: 20px;
   min-height: 108px;
 }
 
 .view-switcher {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   padding: 7px;
   border: 1px solid rgba(154, 184, 215, 0.2);
   border-radius: 999px;
@@ -99,11 +104,14 @@ button {
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.24);
 }
 
+.view-switcher button + button {
+  margin-left: 8px;
+}
+
 .view-switcher button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 11px;
   min-width: 118px;
   min-height: 52px;
   padding: 0 18px;
@@ -126,6 +134,7 @@ button {
 .view-dot {
   width: 10px;
   height: 10px;
+  margin-right: 11px;
   border-radius: 50%;
 }
 
@@ -173,13 +182,14 @@ button {
 
 @media (max-width: 420px) {
   .view-switcher {
-    gap: 3px;
     padding: 4px;
   }
 
+  .view-switcher button + button { margin-left: 3px; }
+  .view-dot { margin-right: 6px; }
+
   .view-switcher button {
     min-width: 78px;
-    gap: 6px;
     padding-inline: 8px;
     font-size: 13px;
   }

@@ -27,7 +27,6 @@ defineEmits(['refresh'])
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  gap: 9px;
   padding: 0 14px;
   border: 1px solid rgba(var(--reel-accent-rgb), 0.23);
   border-radius: 14px;
@@ -42,6 +41,7 @@ defineEmits(['refresh'])
 svg {
   width: 21px;
   flex: 0 0 21px;
+  margin-right: 9px;
   stroke: rgb(var(--reel-accent-rgb));
   stroke-width: 1.8;
   stroke-linecap: round;

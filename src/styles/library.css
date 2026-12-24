@@ -22,10 +22,6 @@
   align-items: center;
 }
 
-.library-brand {
-  gap: 18px;
-}
-
 .library-brand strong,
 .library-brand small {
   display: block;
@@ -49,6 +45,7 @@
   width: 60px;
   height: 60px;
   flex: 0 0 60px;
+  margin-right: 18px;
   place-items: center;
   border: 1px solid rgba(255, 201, 117, 0.28);
   border-radius: 18px;
@@ -59,7 +56,10 @@
 
 .library-topbar-status {
   justify-self: end;
-  gap: clamp(8px, 1vw, 18px);
+}
+
+.library-connection + time {
+  margin-left: 14px;
 }
 
 .library-topbar-status time {
@@ -69,7 +69,6 @@
 }
 
 .library-connection {
-  gap: 7px;
   padding: 7px 10px;
   border: 1px solid var(--line);
   border-radius: 99px;
@@ -82,6 +81,7 @@
 .library-connection i {
   width: 8px;
   height: 8px;
+  margin-right: 7px;
   border-radius: 50%;
   background: #d08979;
 }
@@ -102,6 +102,7 @@
 .library-heading h1,
 .library-dialog h2 {
   margin: 0;
+  font-size: 42px;
   font-size: clamp(32px, 3vw, 56px);
   line-height: 1.08;
   letter-spacing: -0.045em;
@@ -135,11 +136,9 @@
 .library-card {
   position: relative;
   isolation: isolate;
-  display: grid;
-  grid-template-columns: clamp(80px, 7vw, 112px) minmax(0, 1fr);
+  display: block;
+  width: 100%;
   min-height: 184px;
-  align-items: center;
-  gap: clamp(12px, 1.25vw, 22px);
   overflow: hidden;
   padding: 20px;
   border: 1px solid var(--line);
@@ -150,18 +149,30 @@
   cursor: pointer;
 }
 
+.library-card-layout {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: 20px;
+}
+
 .library-card-copy {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 7px;
+  overflow-wrap: break-word;
   overflow-wrap: anywhere;
+}
+
+.library-card-copy > * + * {
+  margin-top: 7px;
 }
 
 .library-card :deep(.reel-verified-seal) {
   z-index: -1;
   top: 47%;
   right: -4%;
+  width: 145px;
   width: clamp(105px, 10vw, 180px);
   height: auto;
   opacity: 0.24;
@@ -173,6 +184,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow-wrap: anywhere;
+  font-size: 25px;
   font-size: clamp(21px, 1.6vw, 30px);
   font-weight: 800;
   line-height: 1.17;
@@ -182,6 +194,7 @@
 .library-av,
 .library-card-meta,
 .library-card-action {
+  font-size: 18px;
   font-size: clamp(15px, 1.05vw, 19px);
   line-height: 1.35;
 }
@@ -196,7 +209,6 @@
 }
 
 .library-card-action {
-  margin-top: auto;
   padding-top: 8px;
   color: var(--muted);
   font-weight: 750;
@@ -234,12 +246,14 @@
 .library-dialog {
   position: relative;
   display: grid;
-  grid-template-columns: clamp(120px, 17vw, 220px) minmax(0, 1fr);
+  grid-template-columns: 220px minmax(0, 1fr);
   align-items: center;
-  gap: clamp(20px, 2.4vw, 38px);
-  width: min(100%, 1050px);
+  gap: 32px;
+  width: 100%;
+  max-width: 1050px;
   max-height: 90vh;
   overflow: auto;
+  padding: 36px;
   padding: clamp(24px, 3vw, 40px);
   border: 1px solid var(--line);
   border-radius: 24px;
@@ -252,6 +266,7 @@
 
 .library-dialog h2 {
   padding-right: 44px;
+  font-size: 40px;
   font-size: clamp(27px, 3.2vw, 45px);
 }
 
@@ -293,10 +308,12 @@
 @media (max-width: 1500px) {
   .library-view { padding-inline: 40px; }
   .library-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .library-card-layout { grid-template-columns: 100px minmax(0, 1fr); gap: 16px; }
 }
 
 @media (max-width: 1100px) {
   .library-view { padding-inline: 34px; }
+  .library-dialog { grid-template-columns: 160px minmax(0, 1fr); gap: 24px; }
 }
 
 @media (max-width: 760px) {
@@ -305,10 +322,10 @@
 
 @media (max-width: 620px) {
   .library-view { padding-inline: 16px; }
-  .library-brand { gap: 9px; }
+  .library-card-layout { grid-template-columns: 80px minmax(0, 1fr); gap: 12px; }
   .library-brand strong { font-size: 25px; }
   .library-brand small { font-size: 11px; }
-  .library-mark { width: 42px; height: 42px; flex: 0 0 42px; font-size: 18px; }
+  .library-mark { width: 42px; height: 42px; flex: 0 0 42px; margin-right: 9px; font-size: 18px; }
   .library-connection { display: none; }
   .library-topbar-status time { font-size: 16px; }
   .library-backdrop { padding: 14px; }
@@ -318,7 +335,7 @@
     gap: 16px;
     padding: 20px;
   }
-  .library-dialog :deep(.library-poster) { width: min(34vw, 130px); }
+  .library-dialog :deep(.library-poster) { width: 34vw; max-width: 130px; }
   .library-dialog-copy { width: 100%; }
-  .library-dialog h2 { padding-right: 0; }
+  .library-dialog h2 { padding-right: 0; font-size: 27px; }
 }

@@ -117,10 +117,6 @@ button {
   align-items: center;
 }
 
-.brand-lockup {
-  gap: 18px;
-}
-
 .brand-lockup h1 {
   margin: 0;
   font-size: 36px;
@@ -145,6 +141,7 @@ small.eyebrow {
   position: relative;
   width: 60px;
   height: 60px;
+  margin-right: 18px;
   overflow: hidden;
   border: 1px solid rgba(113, 246, 189, 0.36);
   border-radius: 50%;
@@ -177,6 +174,7 @@ small.eyebrow {
   position: absolute;
   inset: 3px;
   border-radius: 50%;
+  background: linear-gradient(140deg, transparent 58%, rgba(113, 246, 189, 0.35));
   background: conic-gradient(from 20deg, rgba(113, 246, 189, 0.46), transparent 24%);
   animation: sweep 5s linear infinite;
 }
@@ -199,9 +197,12 @@ small.eyebrow {
 
 .topbar-status {
   justify-self: end;
-  gap: clamp(8px, 1vw, 20px);
   color: #b8c7c4;
   font-size: 20px;
+}
+
+.network-pill + time {
+  margin-left: 14px;
 }
 
 .topbar-status time {
@@ -246,6 +247,7 @@ small.eyebrow {
 
 .hero-copy h2 {
   margin: 0;
+  font-size: 56px;
   font-size: clamp(48px, 3.2vw, 64px);
   font-weight: 720;
   letter-spacing: -0.055em;
@@ -344,7 +346,7 @@ small.eyebrow {
 
 .feed-heading {
   display: flex;
-  align-items: end;
+  align-items: flex-end;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 14px 24px;
@@ -648,7 +650,8 @@ small.eyebrow {
 
 .detail-modal {
   display: block;
-  width: min(1180px, 92vw);
+  width: 92vw;
+  max-width: 1180px;
   overflow: hidden;
   border: 1px solid rgba(113, 246, 189, 0.24);
   border-radius: 28px;
@@ -813,6 +816,7 @@ small.eyebrow {
 
 .library-warning p,
 .library-warning ul {
+  font-size: 22px;
   font-size: clamp(18px, 2vw, 26px);
   line-height: 1.45;
 }
@@ -857,12 +861,27 @@ small.eyebrow {
 
 @media (max-width: 620px) {
   .app-shell { padding-inline: 16px; }
-  .brand-lockup { gap: 9px; }
   .brand { font-size: 25px; }
   small.eyebrow { font-size: 11px; }
-  .radar-mark { width: 42px; height: 42px; flex: 0 0 42px; }
+  .radar-mark { width: 42px; height: 42px; flex: 0 0 42px; margin-right: 9px; }
   .topbar-status .network-pill { display: none; }
   .topbar-status time { font-size: 16px; }
+  .network-pill + time { margin-left: 0; }
+}
+
+/* These flex rows use margins on the older webOS engine. */
+@supports not (aspect-ratio: 1 / 1) {
+  .search-form,
+  .feed-title-row,
+  .refresh-status,
+  .card-meta,
+  .library-warning-actions { gap: 0; }
+
+  .search-form > * + *,
+  .feed-title-row > * + *,
+  .refresh-status > * + *,
+  .card-meta > * + *,
+  .library-warning-actions > * + * { margin-left: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

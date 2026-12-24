@@ -29,13 +29,15 @@ const icons = { pending: '↓', success: '✓', warning: '!', duplicate: '↻', 
   --toast-accent: 113, 246, 189;
   position: fixed;
   z-index: 40;
+  right: 34px;
+  bottom: 34px;
   right: clamp(16px, 3vw, 48px);
   bottom: clamp(16px, 3vw, 44px);
   display: flex;
-  width: min(560px, calc(100vw - 32px));
+  width: calc(100vw - 68px);
+  max-width: 560px;
   min-height: 108px;
   align-items: center;
-  gap: 18px;
   padding: 22px 24px;
   border: 1px solid rgba(var(--toast-accent), 0.34);
   border-radius: 20px;
@@ -64,6 +66,7 @@ const icons = { pending: '↓', success: '✓', warning: '!', duplicate: '↻', 
   width: 58px;
   height: 58px;
   flex: 0 0 58px;
+  margin-right: 18px;
   place-items: center;
   border-radius: 17px;
   color: #151211;
@@ -113,11 +116,13 @@ const icons = { pending: '↓', success: '✓', warning: '!', duplicate: '↻', 
 
 @media (max-width: 620px) {
   .reel-toast {
+    right: 16px;
+    bottom: 16px;
+    width: calc(100vw - 32px);
     min-height: 90px;
-    gap: 12px;
     padding: 15px;
   }
-  .reel-toast-icon { width: 46px; height: 46px; flex-basis: 46px; }
+  .reel-toast-icon { width: 46px; height: 46px; flex-basis: 46px; margin-right: 12px; }
   .reel-toast strong { font-size: 19px; }
 }
 
