@@ -6,6 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rankAvFitResults } from './av-fit.js'
 import { buildFeedUrl, parseRssFeed, validateRecommendedFeedUrl } from './feed.js'
+import { findMovieSearchMatches } from './movie-library.js'
 import { addRadarTorrent } from './radar-transmission.js'
 import { handleRelayApi, startAutoPromotion } from './relay.js'
 
@@ -235,11 +236,19 @@ async function handleRequest(request, response) {
       return
     }
 
-    if (request.method === 'GET' && url.pathname === '/api/feed') {
+    if (request.method === 'GET' && ['/api/feed', '/api/radar/library-matches'].includes(url.pathname)) {
       const query = (url.searchParams.get('q') || '').trim()
       if (query.length > 120) {
         sendJson(response, 400, { error: 'Search terms must be 120 characters or fewer.' })
         return
+      }
+      if (url.pathname === '/api/radar/library-matches') {
+        try {
+          return sendJson(response, 200, { matches: await findMovieSearchMatches(query) })
+        } catch (error) {
+          console.error('[Reel Radar] Movie library search failed:', error.message)
+          return sendJson(response, 503, { error: 'The movie library could not be checked.' })
+        }
       }
       sendJson(response, 200, { ...await getFeed(query), csrfToken: RADAR_CSRF_TOKEN })
       return

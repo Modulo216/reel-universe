@@ -14,6 +14,8 @@ const searchInput = ref('')
 const activeQuery = ref('')
 const selectedItem = ref(null)
 const libraryMatches = ref([])
+const searchWarning = ref(null)
+const searchCheckFailed = ref(false)
 const loading = ref(true)
 const refreshing = ref(false)
 const error = ref('')
@@ -32,6 +34,7 @@ let toastTimer
 const isRecommended = computed(() => !activeQuery.value)
 const heading = computed(() => (isRecommended.value ? 'Recommended for you' : `Results for “${activeQuery.value}”`))
 const resultLabel = computed(() => `${items.value.length} ${items.value.length === 1 ? 'release' : 'releases'}`)
+const warningMatches = computed(() => searchWarning.value?.matches || libraryMatches.value)
 
 function formatClock(date) {
   return new Intl.DateTimeFormat(undefined, {
@@ -59,11 +62,13 @@ function scheduleRecommendedRefresh() {
 }
 
 async function loadFeed({ query = activeQuery.value, silent = false } = {}) {
+  window.clearTimeout(refreshTimer)
   requestController?.abort()
   requestController = new AbortController()
+  const { signal } = requestController
 
-  if (silent) refreshing.value = true
-  else loading.value = true
+  refreshing.value = silent
+  loading.value = !silent
   error.value = ''
 
   try {
@@ -72,9 +77,10 @@ async function loadFeed({ query = activeQuery.value, silent = false } = {}) {
     const suffix = query ? `?${params}` : ''
     const response = await fetch(`/api/feed${suffix}`, {
       headers: { Accept: 'application/json' },
-      signal: requestController.signal,
+      signal,
     })
     const payload = await response.json().catch(() => ({}))
+    if (signal.aborted) return
     if (!response.ok) throw new Error(payload.error || 'Reel Radar could not load the feed.')
 
     items.value = payload.items || []
@@ -83,13 +89,25 @@ async function loadFeed({ query = activeQuery.value, silent = false } = {}) {
     activeQuery.value = payload.query || ''
     csrfToken.value = payload.csrfToken || ''
   } catch (loadError) {
-    if (loadError.name !== 'AbortError') {
+    if (!signal.aborted) {
       error.value = loadError.message || 'Reel Radar could not load the feed.'
     }
   } finally {
-    loading.value = false
-    refreshing.value = false
-    scheduleRecommendedRefresh()
+    if (!signal.aborted) {
+      loading.value = false
+      refreshing.value = false
+      scheduleRecommendedRefresh()
+    }
+  }
+}
+
+async function checkMovieLibrary(query, signal) {
+  try {
+    const params = new URLSearchParams({ q: query })
+    const response = await fetch(`/api/radar/library-matches?${params}`, { signal })
+    return response.ok ? await response.json() : null
+  } catch {
+    return null
   }
 }
 
@@ -101,16 +119,33 @@ async function submitSearch() {
   }
   activeQuery.value = query
   selectedItem.value = null
-  await loadFeed({ query })
-  await focusFeedStart()
+  libraryMatches.value = []
+  searchWarning.value = null
+  searchCheckFailed.value = false
+  const feed = loadFeed({ query })
+  const { signal } = requestController
+  const [, library] = await Promise.all([feed, checkMovieLibrary(query, signal)])
+  if (signal.aborted) return
+
+  searchCheckFailed.value = !library
+  if (library?.matches?.length) {
+    searchWarning.value = library
+    await nextTick()
+    visibleElement('[data-search-warning-close]')?.focus({ preventScroll: true })
+  } else {
+    await focusFeedStart()
+  }
 }
 
 async function showRecommended() {
   searchInput.value = ''
   activeQuery.value = ''
   selectedItem.value = null
+  libraryMatches.value = []
+  searchWarning.value = null
+  searchCheckFailed.value = false
   await loadFeed({ query: '' })
-  await focusFeedStart()
+  if (isRecommended.value) await focusFeedStart()
 }
 
 async function focusFeedStart() {
@@ -156,6 +191,21 @@ function closeDetails() {
   libraryMatches.value = []
   selectedItem.value = null
   nextTick(() => document.querySelector(`[data-item-id="${CSS.escape(selectedItemId.value || '')}"]`)?.focus())
+}
+
+async function closeModal() {
+  if (!searchWarning.value) {
+    closeDetails()
+    return
+  }
+  searchWarning.value = null
+  if (selectedItem.value) {
+    await nextTick()
+    const target = visibleElement('[data-library-cancel]') || visibleElement('.detail-close')
+    target?.focus()
+  } else {
+    await focusFeedStart()
+  }
 }
 
 const selectedItemId = ref('')
@@ -244,6 +294,14 @@ function cardColumns() {
 }
 
 function moveFocus(direction) {
+  if (searchWarning.value) {
+    const list = visibleElement('[data-search-warning-list]')
+    if (list && (direction === 'up' || direction === 'down')) {
+      list.scrollTop += (direction === 'down' ? 1 : -1) * list.clientHeight * 0.6
+    }
+    return
+  }
+
   if (selectedItem.value) {
     const current = document.activeElement
     if (libraryMatches.value.length) {
@@ -328,11 +386,16 @@ function moveFocus(direction) {
 function onKeyDown(event) {
   const code = event.keyCode || event.which
 
+  if (searchWarning.value && event.key === 'Tab') {
+    event.preventDefault()
+    return
+  }
+
   const isWebOsBack = code === 461
   if (isWebOsBack || event.key === 'Escape') {
-    if (selectedItem.value) {
+    if (searchWarning.value || selectedItem.value) {
       event.preventDefault()
-      closeDetails()
+      closeModal()
     } else if (!isRecommended.value) {
       event.preventDefault()
       showRecommended()
@@ -366,7 +429,9 @@ onMounted(() => {
   clockTimer = window.setInterval(() => {
     clock.value = new Date()
   }, 30_000)
-  loadFeed().then(focusLandingStart)
+  loadFeed().then(() => {
+    if (isRecommended.value) focusLandingStart()
+  })
 })
 
 onBeforeUnmount(() => {
@@ -457,6 +522,7 @@ onBeforeUnmount(() => {
           <p v-else class="feed-caption">
             Reel Certified puts the strongest title-detected matches for your C4 + Arc Ultra first
           </p>
+          <p v-if="searchCheckFailed" class="feed-caption search-check-status" role="status">The movie library could not be checked.</p>
         </div>
 
         <div class="refresh-status">
@@ -528,15 +594,19 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div v-if="selectedItem" class="modal-backdrop" role="presentation" @click.self="closeDetails">
+    <div v-if="searchWarning || selectedItem" class="modal-backdrop" role="presentation" @click.self="closeModal">
       <section class="detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-title">
-        <div v-if="libraryMatches.length" class="detail-content library-warning">
+        <div v-if="warningMatches.length" class="detail-content library-warning" :class="{ 'search-warning': searchWarning }">
           <h2 id="detail-title">Possible duplicate</h2>
-          <p>These titles in your movie library look similar to this release.</p>
-          <ul>
-            <li v-for="match in libraryMatches" :key="match">{{ match }}</li>
+          <p v-if="searchWarning">Files in your movie library match “{{ activeQuery }}”.</p>
+          <p v-else>These titles in your movie library look similar to this release.</p>
+          <ul :data-search-warning-list="searchWarning ? '' : undefined">
+            <li v-for="match in warningMatches" :key="match">{{ match }}</li>
           </ul>
-          <div class="library-warning-actions">
+          <div v-if="searchWarning" class="library-warning-actions">
+            <button class="transmission-button reel-control" data-search-warning-close type="button" @click="closeModal">Continue to results</button>
+          </div>
+          <div v-else class="library-warning-actions">
             <button class="transmission-button library-cancel reel-control" data-library-cancel type="button" @click="closeDetails">Cancel</button>
             <button class="transmission-button reel-control" data-library-confirm type="button" :disabled="addingToTransmission" @click="addToTransmission(true)">Add anyway</button>
           </div>

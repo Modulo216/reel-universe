@@ -639,7 +639,10 @@ small.eyebrow {
 
 .modal-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 10;
   display: grid;
   place-items: center;
@@ -823,7 +826,21 @@ small.eyebrow {
 
 .library-warning ul {
   padding-inline-start: 1.4em;
+  overflow-wrap: break-word;
   overflow-wrap: anywhere;
+}
+
+.search-warning {
+  padding: 36px 44px;
+}
+
+.search-warning ul {
+  max-height: 34vh;
+  overflow-y: auto;
+}
+
+.search-check-status {
+  color: #ffcf82;
 }
 
 .library-warning-actions {
@@ -867,6 +884,7 @@ small.eyebrow {
   .topbar-status .network-pill { display: none; }
   .topbar-status time { font-size: 16px; }
   .network-pill + time { margin-left: 0; }
+  .search-warning { padding: 24px; }
 }
 
 /* These flex rows use margins on the older webOS engine. */
