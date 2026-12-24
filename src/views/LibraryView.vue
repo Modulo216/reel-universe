@@ -5,6 +5,7 @@ import ReelToast from '../components/ReelToast.vue'
 import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
 import RefreshButton from '../components/RefreshButton.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
+import { requestPlexPlayback } from '../plex-playback.js'
 import { moveViewTab } from '../view-navigation.js'
 
 const emit = defineEmits(['navigate'])
@@ -111,14 +112,7 @@ async function playSelected() {
   playing.value = true
   toast.value = null
   try {
-    await readJson('/api/library/play', {
-      method: 'POST',
-      // Chromium 68 sends an opaque Origin for the default no-referrer policy.
-      mode: 'same-origin',
-      referrerPolicy: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken.value },
-      body: JSON.stringify({ id: item.id }),
-    })
+    await requestPlexPlayback(item.id, csrfToken.value)
     showToast('Sent to Plex', item.title)
     playing.value = false
     await closeDetails()

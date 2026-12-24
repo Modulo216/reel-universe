@@ -1,7 +1,8 @@
 import { searchRelevance } from './search-relevance.js'
 
 const MAX_PREFERRED_GB = 10
-const MIN_CERTIFIED_SCORE = 55
+const SIZE_BONUS_TARGET_GB = 7
+const MIN_CERTIFIED_AV_SCORE = 25
 const CERTIFIED_LIMIT = 3
 
 function has(value, pattern) {
@@ -106,10 +107,10 @@ export function analyzeAvFit(item) {
     if (!audio) audio = 'DTS'
   }
 
-  if (has(title, /\bWEB[ ._-]?DL\b/)) score += 18
+  if (has(title, /\b(?:BLU[ ._-]*RAY(?:[ ._-]*(?:RIP|REMUX))?|BD[ ._-]?RIP)\b/)) score += 20
+  else if (has(title, /\bWEB[ ._-]?DL\b/)) score += 18
   else if (has(title, /\bWEB[ ._-]?RIP\b/)) score += 12
   else if (has(title, /\bREMUX\b/)) score += 10
-  else if (has(title, /\b(?:BLU[ ._-]?RAY|BD[ ._-]?RIP|BDRIP)\b/)) score += 9
   else if (has(title, /\bHDTV\b/)) score += 4
 
   if (has(title, /\b(?:CAM|HDCAM|TELESYNC|TELECINE|HDTS|SCREENER|SCR)\b/)) {
@@ -122,29 +123,33 @@ export function analyzeAvFit(item) {
   }
   if (has(title, /\bPACKS?\b/)) score -= 8
 
-  if (sizeGb !== null && sizeGb <= MAX_PREFERRED_GB) score += 30
-  else if (sizeGb !== null && sizeGb <= 12) score += 8
-  else if (sizeGb !== null && sizeGb <= 20) score -= 8
-  else if (sizeGb !== null) score -= 25
-
-  const signals = [resolution, video, picture, audio, sizeGb !== null && sizeGb <= MAX_PREFERRED_GB ? 'Under 10 GB' : ''].filter(Boolean)
+  const preferredSize = sizeGb !== null && sizeGb <= MAX_PREFERRED_GB
+  const sizeBonus = preferredSize ? Math.min(sizeGb / SIZE_BONUS_TARGET_GB, 1) : 0
+  const signals = [resolution, video, picture, audio, preferredSize ? 'Under 10 GB' : ''].filter(Boolean)
   const eligible = !blocked
-    && sizeGb !== null
-    && sizeGb <= MAX_PREFERRED_GB
+    && preferredSize
     && Boolean(resolution)
-    && score >= MIN_CERTIFIED_SCORE
+    && score >= MIN_CERTIFIED_AV_SCORE
 
-  return { eligible, score, signals, sizeGb }
+  return { eligible, score, sizeBonus, signals, sizeGb }
 }
 
 export function rankAvFitResults(items, query = '') {
   const relevance = searchRelevance(query, items)
   const ranked = items
-    .map((item, index) => ({ item, index, analysis: analyzeAvFit(item), relevance: relevance[index] }))
+    .map((item, index) => ({
+      item,
+      index,
+      analysis: analyzeAvFit(item),
+      relevance: relevance[index],
+      publishedAtMs: Date.parse(item.publishedAt) || 0,
+    }))
     .sort((left, right) => right.relevance - left.relevance
       || Number(right.analysis.eligible) - Number(left.analysis.eligible)
       || right.analysis.score - left.analysis.score
+      || right.analysis.sizeBonus - left.analysis.sizeBonus
       || Number(right.item.seeders || 0) - Number(left.item.seeders || 0)
+      || right.publishedAtMs - left.publishedAtMs
       || left.index - right.index)
 
   let certifiedCount = 0

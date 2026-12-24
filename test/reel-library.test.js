@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 import { fetchPlexPoster } from '../server/plex-playback.js'
-import { getLibraryItems, indexPlexMedia } from '../server/relay.js'
+import { getLibraryItems, getRadarLibraryMatches, indexPlexMedia, resolveRadarMoviePlayback } from '../server/relay.js'
 
 test('Reel Library lists complete seeding files newest first and resolves Plex versions by path', async () => {
   const olderHash = 'a'.repeat(40)
@@ -52,6 +55,50 @@ test('Reel Library lists complete seeding files newest first and resolves Plex v
   assert.equal(chosen.media.ratingKey, '789')
   assert.equal(chosen.media.mediaIndex, 1)
   assert.deepEqual((await getLibraryItems({ ...deps, hash: 'c'.repeat(40), fileIndex: 0 })).items, [])
+})
+
+test('Radar can play the exact duplicate file without a Transmission entry', async (t) => {
+  const root = await mkdtemp(path.join(await realpath(tmpdir()), 'reel-movie-match-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const movieDir = path.join(root, 'Movies')
+  const filename = 'Movie.mkv'
+  const theatrical = path.join(movieDir, 'Theatrical', filename)
+  const extended = path.join(movieDir, 'Extended', filename)
+  const outside = path.join(root, filename)
+  for (const file of [theatrical, extended, outside]) {
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, '')
+  }
+
+  const { matches, playbackMatches } = await getRadarLibraryMatches('Movie', { movieDir })
+  assert.deepEqual(matches, [filename])
+  assert.deepEqual(playbackMatches.map(({ folder }) => folder), ['Extended', 'Theatrical'])
+  assert.notEqual(playbackMatches[0].id, playbackMatches[1].id)
+  assert.ok(!JSON.stringify(playbackMatches).includes(root))
+
+  const indexedPaths = new Map()
+  indexPlexMedia(indexedPaths, [{
+    title: 'Movie', ratingKey: '123', Media: [
+      { Part: [{ file: theatrical }] },
+      { Part: [{ file: extended }] },
+      { Part: [{ file: outside }] },
+    ],
+  }])
+  const getPlex = async ({ force }) => {
+    assert.equal(force, true)
+    return { online: true, indexedPaths }
+  }
+  const deps = { movieDir, getPlex }
+  const media = await resolveRadarMoviePlayback(playbackMatches[0].id, deps)
+  assert.equal(media.ratingKey, '123')
+  assert.equal(media.mediaIndex, 1)
+
+  const broader = await getRadarLibraryMatches('Movie', { movieDir: root })
+  const outsideMatch = broader.playbackMatches.find(({ folder }) => folder === 'Movies')
+  await assert.rejects(resolveRadarMoviePlayback(outsideMatch.id, deps), { statusCode: 409 })
+
+  await rm(extended)
+  await assert.rejects(resolveRadarMoviePlayback(playbackMatches[0].id, deps), { statusCode: 404 })
 })
 
 test('requests only Plex thumbnail paths and keeps the token in the upstream header', async () => {

@@ -61,7 +61,12 @@ async function* movieFiles(movieDir, readDirectory, { excludeExtras = false } = 
 
       const stem = entry.name.slice(0, -extension.length)
       if (excludeExtras && (EXTRA_DIR.test(stem) || /-(?:sample|trailer|featurette|deleted|interview|scene|short|other)$/i.test(stem))) continue
-      yield { filename: entry.name, stem, folder: directory === movieDir ? '' : path.basename(directory) }
+      yield {
+        filename: entry.name,
+        stem,
+        folder: directory === movieDir ? '' : path.basename(directory),
+        filePath: path.join(directory, entry.name),
+      }
     }
   }
 }
@@ -97,17 +102,19 @@ export async function findMovieSearchMatches(query, { movieDir = MOVIE_DIR, read
   const needle = normalizeTitle(query).replace(/ /g, '')
   if (!needle) return []
 
-  const matches = new Map()
-  for await (const { filename, stem } of movieFiles(movieDir, readDirectory)) {
+  const matches = []
+  for await (const { filename, stem, filePath } of movieFiles(movieDir, readDirectory)) {
     const name = normalizeTitle(filename).replace(/ /g, '')
     if (name.includes(needle)) {
       const exact = name === needle || normalizeTitle(stem).replace(/ /g, '') === needle
       const score = exact ? 2 : Number(name.startsWith(needle))
-      matches.set(filename, score)
+      matches.push({ filename, filePath, score })
     }
   }
 
-  return [...matches]
-    .sort(([nameA, scoreA], [nameB, scoreB]) => scoreB - scoreA || nameA.localeCompare(nameB, undefined, { numeric: true }))
-    .map(([filename]) => filename)
+  return matches
+    .sort((a, b) => b.score - a.score
+      || a.filename.localeCompare(b.filename, undefined, { numeric: true })
+      || a.filePath.localeCompare(b.filePath))
+    .map(({ filename, filePath }) => ({ filename, filePath }))
 }

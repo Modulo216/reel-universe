@@ -48,10 +48,69 @@ test('sorts all releases by AV fit and badges the first three qualifying release
   ]
 
   const ranked = rankAvFitResults(items)
-  assert.deepEqual(ranked.slice(0, 3).map((item) => item.id), ['best', 'second', 'plain'])
+  assert.deepEqual(ranked.slice(0, 3).map((item) => item.id), ['best', 'second', 'third'])
   assert.deepEqual(ranked.slice(0, 3).map((item) => item.avFit.rank), [1, 2, 3])
-  assert.deepEqual(ranked.slice(3).map((item) => item.id), ['third', 'fourth', 'cam'])
+  assert.deepEqual(ranked.slice(3).map((item) => item.id), ['plain', 'fourth', 'cam'])
   assert.ok(ranked.slice(3).every((item) => !item.avFit))
+})
+
+test('prefers stronger A/V fit before applying the size bonus', () => {
+  const items = [
+    release('larger', 'Movie 1080p WEB-DL x264 AAC', '7 GB', 900),
+    release('stronger', 'Movie 1080p WEB-DL HEVC EAC3', '1.5 GB', 5),
+  ]
+
+  assert.deepEqual(rankAvFitResults(items).map(({ id }) => id), ['stronger', 'larger'])
+})
+
+test('gives common Blu-ray source tags a small advantage over WEB-DL', () => {
+  const title = 'Movie 1080p HEVC EAC3'
+  const web = analyzeAvFit(release('web', `${title} WEB-DL`, '5 GB'))
+  for (const tag of ['BluRay', 'Blu-Ray', 'Blu Ray', 'Blu.Ray', 'BluRayRip', 'BluRay REMUX', 'BDRip']) {
+    const bluRay = analyzeAvFit(release('blu-ray', `${title} ${tag}`, '5 GB'))
+    assert.equal(bluRay.score, web.score + 2, tag)
+  }
+})
+
+test('ranks the Hangover BluRayRip with Dolby Digital Plus above the Dolby Digital WEB-DL', () => {
+  const items = [
+    release('web', 'The Hangover 2009 NORDiC 1080p WEB-DL H 265 DD5 1-CiNEMiX', '1.91 GB', 6),
+    release('blu-ray', 'The Hangover 2009 1080p BluRayRip EAC3 5 1 x265-Lootera', '2.26 GB', 17),
+  ]
+
+  assert.deepEqual(rankAvFitResults(items, 'The Hangover').map(({ id }) => id), ['blu-ray', 'web'])
+})
+
+test('lists Reel Certified picks before oversized releases for the same title and year', () => {
+  const title = 'The Hangover 2009 1080p WEB-DL HEVC EAC3'
+  const items = [
+    release('oversized', 'The Hangover 2009 2160p WEB-DL Dolby Vision HEVC DDP5.1 Atmos', '17.4 GB', 1000),
+    release('small', title, '1.91 GB'),
+    release('large', title, '8 GB'),
+    release('medium', title, '3.56 GB'),
+  ]
+
+  const ranked = rankAvFitResults(items, 'The Hangover')
+  assert.deepEqual(ranked.map(({ id }) => id), ['large', 'medium', 'small', 'oversized'])
+  assert.deepEqual(ranked.map(({ avFit }) => avFit?.rank), [1, 2, 3, undefined])
+})
+
+test('ramps the size bonus to 7 GB, then uses seeds and date to break ties through 10 GB', () => {
+  const title = 'Movie 1080p WEB-DL HEVC EAC3'
+  const items = [
+    release('small', title, '1.5 GB', 900),
+    { ...release('target', title, '7 GB', 40), publishedAt: '2026-12-02T12:00:00Z' },
+    release('medium', title, '5 GB', 600),
+    { ...release('middle', title, '8 GB', 50), publishedAt: '2026-12-01T12:00:00Z' },
+    { ...release('limit', title, '10 GB', 40), publishedAt: '2026-12-03T12:00:00Z' },
+    release('almost', title, '6.9 GB', 100),
+    release('over', title, '10.1 GB', 1000),
+  ]
+
+  const ranked = rankAvFitResults(items)
+  assert.deepEqual(ranked.map(({ id }) => id), ['middle', 'limit', 'target', 'almost', 'medium', 'small', 'over'])
+  assert.deepEqual(ranked.slice(0, 3).map(({ avFit }) => avFit.rank), [1, 2, 3])
+  assert.equal(analyzeAvFit(items.at(-1)).eligible, false)
 })
 
 test('puts all title-and-year matches before higher-scoring releases from other years', () => {

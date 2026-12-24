@@ -51,6 +51,8 @@ test('normalizes unknown Transmission progress values', () => {
 
 test('uses ten-second refresh only for active incomplete statuses', () => {
   assert.equal(needsFastDownloadRefresh([{ status: 4, percentDone: 0.5 }]), true)
+  assert.equal(needsFastDownloadRefresh([{ status: 4, percentDone: 0.999999 }]), true)
+  assert.equal(needsFastDownloadRefresh([{ status: 4, percentDone: 1, remainingSize: 1 }]), true)
   assert.equal(needsFastDownloadRefresh([{ status: 3, percentDone: 0.2 }]), true)
   assert.equal(needsFastDownloadRefresh([{ status: 0, percentDone: 0.5 }]), false)
   assert.equal(needsFastDownloadRefresh([{ status: 4, percentDone: 1 }]), false)

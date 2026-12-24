@@ -3,7 +3,7 @@ const FAST_REFRESH_STATUSES = new Set([1, 2, 3, 4])
 export function needsFastDownloadRefresh(downloads = []) {
   return downloads.some((download) => (
     FAST_REFRESH_STATUSES.has(Number(download?.status))
-    && Number(download?.percentDone) < 0.999999
+    && (Number(download?.percentDone) < 1 || Number(download?.remainingSize) > 0)
   ))
 }
 

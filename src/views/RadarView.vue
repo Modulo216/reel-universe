@@ -4,6 +4,7 @@ import ReelToast from '../components/ReelToast.vue'
 import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
 import RefreshButton from '../components/RefreshButton.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
+import { requestPlexPlayback } from '../plex-playback.js'
 import { moveViewTab } from '../view-navigation.js'
 
 const emit = defineEmits(['navigate'])
@@ -25,6 +26,7 @@ const lastBuildDate = ref('')
 const clock = ref(new Date())
 const csrfToken = ref('')
 const addingToTransmission = ref(false)
+const playingMatchId = ref('')
 const toast = ref(null)
 
 let requestController
@@ -35,7 +37,10 @@ let toastTimer
 const isRecommended = computed(() => !activeQuery.value)
 const heading = computed(() => (isRecommended.value ? 'Recommended for you' : `Results for “${activeQuery.value}”`))
 const resultLabel = computed(() => `${items.value.length} ${items.value.length === 1 ? 'release' : 'releases'}`)
-const warningMatches = computed(() => searchWarning.value?.matches || libraryMatches.value)
+const warningMatches = computed(() => {
+  const warning = searchWarning.value
+  return warning ? (warning.playbackMatches || warning.matches.map((filename) => ({ filename }))) : libraryMatches.value
+})
 
 function formatClock(date) {
   return new Intl.DateTimeFormat(undefined, {
@@ -168,7 +173,7 @@ function retry() {
   loadFeed({ query: activeQuery.value })
 }
 
-function showToast(message, tone = 'success', duration = 7000) {
+function showToast(message, tone = 'success', duration = 7000, title) {
   const titles = {
     pending: 'Sending to Transmission',
     success: 'Download started',
@@ -176,7 +181,7 @@ function showToast(message, tone = 'success', duration = 7000) {
     error: 'Transmission handoff failed',
   }
   window.clearTimeout(toastTimer)
-  toast.value = { message, tone, title: titles[tone] || 'Transmission' }
+  toast.value = { message, tone, title: title || titles[tone] || 'Transmission' }
   if (duration > 0) {
     toastTimer = window.setTimeout(() => { toast.value = null }, duration)
   }
@@ -206,6 +211,28 @@ async function closeModal() {
     target?.focus()
   } else {
     await focusFeedStart()
+  }
+}
+
+async function playSearchMatch(match, button) {
+  const warning = searchWarning.value
+  if (!warning || playingMatchId.value) return
+  playingMatchId.value = match.id
+  window.clearTimeout(toastTimer)
+  toast.value = null
+
+  try {
+    await requestPlexPlayback(match.id, warning.csrfToken)
+    if (searchWarning.value === warning) await closeModal()
+    showToast(match.filename, 'success', 7000, 'Sent to Plex')
+  } catch (playbackError) {
+    showToast(playbackError.message, 'error', 7000, 'Playback failed')
+  } finally {
+    playingMatchId.value = ''
+    if (searchWarning.value === warning) {
+      await nextTick()
+      focusElement(button)
+    }
   }
 }
 
@@ -294,12 +321,19 @@ function cardColumns() {
   return Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').length)
 }
 
+function moveSearchWarningFocus(step) {
+  const actions = [...document.querySelectorAll('[data-search-warning-action]:not(:disabled)')]
+  if (!actions.length) return
+  const current = actions.indexOf(document.activeElement)
+  const next = current === -1
+    ? (step > 0 ? 0 : actions.length - 1)
+    : (current + step + actions.length) % actions.length
+  focusElement(actions[next])
+}
+
 function moveFocus(direction) {
   if (searchWarning.value) {
-    const list = visibleElement('[data-search-warning-list]')
-    if (list && (direction === 'up' || direction === 'down')) {
-      list.scrollTop += (direction === 'down' ? 1 : -1) * list.clientHeight * 0.6
-    }
+    if (direction === 'up' || direction === 'down') moveSearchWarningFocus(direction === 'down' ? 1 : -1)
     return
   }
 
@@ -389,6 +423,7 @@ function onKeyDown(event) {
 
   if (searchWarning.value && event.key === 'Tab') {
     event.preventDefault()
+    moveSearchWarningFocus(event.shiftKey ? -1 : 1)
     return
   }
 
@@ -610,11 +645,29 @@ onBeforeUnmount(() => {
           <h2 id="detail-title">Possible duplicate</h2>
           <p v-if="searchWarning">Files in your movie library match “{{ activeQuery }}”.</p>
           <p v-else>These titles in your movie library look similar to this release.</p>
-          <ul :data-search-warning-list="searchWarning ? '' : undefined">
+          <ul v-if="searchWarning" class="search-match-list" data-search-warning-list>
+            <li v-for="match in warningMatches" :key="match.id || match.filename" class="search-match-row">
+              <div class="search-match-name">
+                <span>{{ match.filename }}</span>
+                <small v-if="match.folder">{{ match.folder }}</small>
+              </div>
+              <button
+                v-if="match.id"
+                class="transmission-button search-match-play reel-control"
+                data-search-warning-action
+                type="button"
+                :aria-label="`Play ${match.filename} in Plex`"
+                :aria-busy="playingMatchId === match.id"
+                :disabled="Boolean(playingMatchId)"
+                @click="playSearchMatch(match, $event.currentTarget)"
+              >{{ playingMatchId === match.id ? 'Opening Plex…' : '▶ Play in Plex' }}</button>
+            </li>
+          </ul>
+          <ul v-else>
             <li v-for="match in warningMatches" :key="match">{{ match }}</li>
           </ul>
           <div v-if="searchWarning" class="library-warning-actions">
-            <button class="transmission-button reel-control" data-search-warning-close type="button" @click="closeModal">Continue to results</button>
+            <button class="transmission-button reel-control" data-search-warning-close data-search-warning-action type="button" @click="closeModal">Continue to results</button>
           </div>
           <div v-else class="library-warning-actions">
             <button class="transmission-button library-cancel reel-control" data-library-cancel type="button" @click="closeDetails">Cancel</button>

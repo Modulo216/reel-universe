@@ -16,6 +16,10 @@ function movieDirectory(files, folders = {}) {
   }
 }
 
+async function matchedFilenames(query, options) {
+  return (await findMovieSearchMatches(query, options)).map(({ filename }) => filename)
+}
+
 test('movie searches match sequels and editions by substring and show the original filenames', async () => {
   const movies = movieDirectory([
     'Spiderman 2.mkv',
@@ -30,15 +34,15 @@ test('movie searches match sequels and editions by substring and show the origin
     'Blade.mkv',
   ])
 
-  assert.deepEqual(await findMovieSearchMatches(' sPiDeRmAn ', movies), [
+  assert.deepEqual(await matchedFilenames(' sPiDeRmAn ', movies), [
     'Spider-Man.2.2004.1080p.BluRay.mkv', 'Spiderman 2.mkv', 'Spiderman 3.mkv', 'The Amazing Spider-Man (2012).mkv',
   ])
-  assert.deepEqual(await findMovieSearchMatches('Blade Runner', movies), [
+  assert.deepEqual(await matchedFilenames('Blade Runner', movies), [
     'Blade runner 2049 108p extended.MKV',
     'Blade.Runner.2049.2017.1080p.BluRay.H264.AAC-LAMA.mp4',
     'Bladerunner.1982.Remastered.mkv',
   ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })))
-  assert.deepEqual(await findMovieSearchMatches('Spiderman 2.mkv', movies), ['Spiderman 2.mkv'])
+  assert.deepEqual(await matchedFilenames('Spiderman 2.mkv', movies), ['Spiderman 2.mkv'])
   assert.deepEqual(await findMovieSearchMatches('Blad Runer', movies), [])
 })
 
@@ -48,11 +52,11 @@ test('movie searches check all matching videos and normalize accents and punctua
     '/movies/Collection': ['Raiders.mkv', 'Indiana Jones and the Raiders.mkv'],
   })
 
-  assert.deepEqual(await findMovieSearchMatches('Raiders', movies), [
+  assert.deepEqual(await matchedFilenames('Raiders', movies), [
     'Raiders.mkv', ...sequels, 'Indiana Jones and the Raiders.mkv',
   ])
-  assert.deepEqual(await findMovieSearchMatches('Amelies Revenge', movies), ["Amélie's Revenge.mkv"])
-  assert.deepEqual(await findMovieSearchMatches('Indianajones & the Raiders', movies), ['Indiana Jones and the Raiders.mkv'])
+  assert.deepEqual(await matchedFilenames('Amelies Revenge', movies), ["Amélie's Revenge.mkv"])
+  assert.deepEqual(await matchedFilenames('Indianajones & the Raiders', movies), ['Indiana Jones and the Raiders.mkv'])
   assert.deepEqual(await findMovieSearchMatches('---', {
     readDirectory: () => assert.fail('Blank search opened the movies directory'),
   }), [])

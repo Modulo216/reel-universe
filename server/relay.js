@@ -4,9 +4,12 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import path from 'node:path'
 import { verifyMediaFile } from './media-verification.js'
-import { MOVIE_DIR } from './movie-library.js'
+import { findMovieSearchMatches, MOVIE_DIR } from './movie-library.js'
 import { resolvePlaybackTv } from './playback-devices.js'
 import { fetchPlexPoster, isPlexPosterPath, playInPlex, plexRequest } from './plex-playback.js'
+import {
+  describeStorageIo, sampleStorageIo, summarizeTorrentActivity, TRANSMISSION_ACTIVITY_FIELDS,
+} from './transmission-diagnostics.js'
 
 const execFileAsync = promisify(execFile)
 const STORAGE_ROOT = '/storage'
@@ -30,9 +33,11 @@ const REEL_CLEAR_SEED_DAYS = configuredThreshold(process.env.REEL_CLEAR_SEED_DAY
 const REEL_CLEAR_RATIO = configuredThreshold(process.env.REEL_CLEAR_RATIO, 1)
 
 let transmissionSessionId = ''
+let lastTorrentActivity = null
 let torrentBaseReal = null
 let plexCache = { expiresAt: 0, value: null }
 let libraryPosters = { expiresAt: 0, paths: new Map() }
+const autoPromotionInFlight = new Map()
 
 export function evaluateRemovalClearance(torrent, promotionState, {
   seedDays = REEL_CLEAR_SEED_DAYS,
@@ -77,28 +82,67 @@ async function getMountState() {
   }
 }
 
-export async function transmissionRpc(method, args = {}) {
-  const request = async () => fetch(TRANSMISSION_RPC, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(transmissionSessionId ? { 'X-Transmission-Session-Id': transmissionSessionId } : {}),
+async function logTransmissionTimeout(method, startedAt, storageBefore) {
+  const at = new Date()
+  const elapsedMs = Math.round(performance.now() - startedAt)
+  const last = lastTorrentActivity
+  const [before, after] = await Promise.all([storageBefore, sampleStorageIo(STORAGE_ROOT)])
+  console.warn('[Reel Universe] Transmission RPC timeout', JSON.stringify({
+    at: at.toISOString(),
+    method,
+    elapsedMs,
+    transmission: last && {
+      sampledAt: new Date(last.sampledAtMs).toISOString(),
+      ageMs: Math.max(0, at.getTime() - last.sampledAtMs),
+      downloadBytesPerSecond: last.downloadBytesPerSecond,
+      peerConnections: last.peerConnections,
+      sendingPeers: last.sendingPeers,
+      activeDownloads: last.activeDownloads,
     },
-    body: JSON.stringify({ method, arguments: args }),
-    signal: AbortSignal.timeout(7000),
-  })
+    disk: describeStorageIo(before, after),
+  }))
+}
 
-  let response = await request()
-  if (response.status === 409) {
-    transmissionSessionId = response.headers.get('x-transmission-session-id') || ''
-    if (!transmissionSessionId) throw new Error('Transmission did not provide an RPC session ID.')
-    response = await request()
+export async function transmissionRpc(method, args = {}) {
+  const startedAt = performance.now()
+  const storageBefore = sampleStorageIo(STORAGE_ROOT)
+  let signal
+  const request = () => {
+    signal = AbortSignal.timeout(7_000)
+    return fetch(TRANSMISSION_RPC, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(transmissionSessionId ? { 'X-Transmission-Session-Id': transmissionSessionId } : {}),
+      },
+      body: JSON.stringify({ method, arguments: args }),
+      signal,
+    })
   }
 
-  if (!response.ok) throw new Error(`Transmission RPC returned HTTP ${response.status}.`)
-  const payload = await response.json()
-  if (payload.result !== 'success') throw new Error(payload.result || 'Transmission RPC request failed.')
-  return payload.arguments || {}
+  try {
+    let response = await request()
+    if (response.status === 409) {
+      transmissionSessionId = response.headers.get('x-transmission-session-id') || ''
+      if (!transmissionSessionId) throw new Error('Transmission did not provide an RPC session ID.')
+      response = await request()
+    }
+
+    if (!response.ok) throw new Error(`Transmission RPC returned HTTP ${response.status}.`)
+    const payload = await response.json()
+    if (payload.result !== 'success') throw new Error(payload.result || 'Transmission RPC request failed.')
+    const result = payload.arguments || {}
+    if (method === 'torrent-get' && args.ids === undefined && Array.isArray(result.torrents)
+      && result.torrents.every((torrent) => TRANSMISSION_ACTIVITY_FIELDS.every((field) => Number.isFinite(torrent?.[field])))) {
+      lastTorrentActivity = summarizeTorrentActivity(result.torrents)
+    }
+    return result
+  } catch (error) {
+    if (error.name === 'TimeoutError' || signal?.reason?.name === 'TimeoutError') {
+      void logTransmissionTimeout(method, startedAt, storageBefore)
+    }
+    throw error
+  }
 }
 
 async function getTransmissionState() {
@@ -157,7 +201,8 @@ export function indexPlexMedia(indexedPaths, metadata) {
 }
 
 async function getPlexState({ force = false } = {}) {
-  if (!force && plexCache.value && plexCache.expiresAt > Date.now()) return plexCache.value
+  const cached = plexCache
+  if (!force && cached.value && cached.expiresAt > Date.now()) return cached.value
 
   let value
   try {
@@ -190,7 +235,8 @@ async function getPlexState({ force = false } = {}) {
     }
   }
 
-  plexCache = { expiresAt: Date.now() + 20_000, value }
+  // A lookup that starts before promotion must not repopulate the invalidated cache.
+  if (plexCache === cached) plexCache = { expiresAt: Date.now() + 20_000, value }
   return value
 }
 
@@ -283,9 +329,10 @@ async function analyzeVideoFile(torrent, file, index, plex) {
   }
 }
 
-async function analyzeTorrent(torrent, plex) {
-  const analyzed = await Promise.all((torrent.files || []).map((file, index) => analyzeVideoFile(torrent, file, index, plex)))
-  const files = analyzed.filter(Boolean)
+function analyzeTorrent(torrent, inspected, plex) {
+  const files = inspected.map((file) => (file.state === 'promoted'
+    ? { ...file, plexState: plexFileState(file.destination, plex) }
+    : file))
   const promotedCount = files.filter((file) => file.state === 'promoted').length
   const plexIndexedCount = files.filter((file) => file.plexState === 'indexed').length
   const readyCount = files.filter((file) => file.state === 'ready').length
@@ -360,15 +407,23 @@ export function mapActiveDownload(torrent) {
   }
 }
 
-async function getRelayTorrents(ids = undefined) {
+function hasCompletedDownload(torrent) {
+  return torrent.percentDone >= 1 && !(torrent.leftUntilDone > 0)
+}
+
+export async function getRelayTorrents(ids = undefined, {
+  rpc = transmissionRpc,
+  settleFiles = settleCompletedTorrentFiles,
+  getPlex = getPlexState,
+} = {}) {
   const fields = [
-    'id',
+    ...TRANSMISSION_ACTIVITY_FIELDS,
+    'hashString',
     'name',
     'percentDone',
     'downloadDir',
     'files',
     'fileStats',
-    'status',
     'addedDate',
     'doneDate',
     'totalSize',
@@ -376,23 +431,20 @@ async function getRelayTorrents(ids = undefined) {
     'uploadRatio',
     'uploadedEver',
     'rateUpload',
-    'rateDownload',
     'eta',
     'leftUntilDone',
-    'peersConnected',
     'isStalled',
     'error',
     'errorString',
     'activityDate',
   ]
   const args = { fields, ...(ids ? { ids } : {}) }
-  const [{ torrents = [] }, plex] = await Promise.all([
-    transmissionRpc('torrent-get', args),
-    getPlexState(),
-  ])
-  const completed = torrents.filter((torrent) => torrent.percentDone >= 0.999999)
-  const downloads = torrents.filter((torrent) => torrent.percentDone < 0.999999).map(mapActiveDownload)
-  const analyzed = await Promise.all(completed.map((torrent) => analyzeTorrent(torrent, plex)))
+  const { torrents = [] } = await rpc('torrent-get', args)
+  const completed = torrents.filter(hasCompletedDownload).sort((first, second) => second.doneDate - first.doneDate)
+  const downloads = torrents.filter((torrent) => !hasCompletedDownload(torrent)).map(mapActiveDownload)
+  const settled = await Promise.all(completed.map((torrent) => settleFiles(torrent)))
+  const plex = await getPlex()
+  const analyzed = completed.map((torrent, index) => analyzeTorrent(torrent, settled[index].files, plex))
 
   const rank = { ready: 0, partial: 1, blocked: 2, empty: 3, promoted: 4 }
   analyzed.sort((first, second) => (rank[first.promotionState] - rank[second.promotionState]) || (second.doneDate - first.doneDate))
@@ -488,15 +540,63 @@ async function handleLibraryPoster(response, key) {
   response.end(image)
 }
 
+function moviePlaybackId(filePath) {
+  return `movie:${createHash('sha256').update(filePath).digest('hex').slice(0, 24)}`
+}
+
+export async function getRadarLibraryMatches(query, { movieDir = MOVIE_DIR, readDirectory } = {}) {
+  const files = await findMovieSearchMatches(query, { movieDir, readDirectory })
+  const names = new Set()
+  const duplicateNames = new Set()
+  for (const { filename } of files) {
+    if (names.has(filename)) duplicateNames.add(filename)
+    names.add(filename)
+  }
+
+  return {
+    matches: [...names],
+    playbackMatches: files.map(({ filename, filePath }) => ({
+      filename,
+      id: moviePlaybackId(filePath),
+      ...(duplicateNames.has(filename) ? { folder: path.relative(movieDir, path.dirname(filePath)) || 'Movies' } : {}),
+    })),
+    csrfToken: CSRF_TOKEN,
+  }
+}
+
+export async function resolveRadarMoviePlayback(id, { getPlex = getPlexState, movieDir = MOVIE_DIR } = {}) {
+  const plex = await getPlex({ force: true })
+  if (!plex.online) throw Object.assign(new Error('Plex is unavailable.'), { statusCode: 503 })
+
+  for (const [filePath, media] of plex.indexedPaths) {
+    if (!isPathInside(movieDir, filePath) || moviePlaybackId(filePath) !== id) continue
+    if (!media.ratingKey || media.offset === null) break
+    const [resolvedPath, file] = await Promise.all([
+      realpath(filePath).catch(() => null),
+      stat(filePath).catch(() => null),
+    ])
+    if (resolvedPath !== filePath || !file?.isFile()) {
+      throw Object.assign(new Error('This movie file is no longer available. Search again to refresh the matches.'), { statusCode: 404 })
+    }
+    return media
+  }
+
+  throw Object.assign(new Error('This movie file is not ready to play in Plex.'), { statusCode: 409 })
+}
+
 async function handleLibraryPlay(request, response) {
   verifyMutationRequest(request)
   const body = await readJsonBody(request)
-  const id = typeof body?.id === 'string' && /^([a-f0-9]{40}):(\d{1,8})$/i.exec(body.id)
-  if (!id) return sendJson(response, 400, { error: 'Select a valid Reel Library item.' })
+  const id = typeof body?.id === 'string' ? body.id : ''
+  const download = /^([a-f0-9]{40}):(\d{1,8})$/i.exec(id)
+  const movie = /^movie:[a-f0-9]{24}$/.test(id)
+  if (!download && !movie) return sendJson(response, 400, { error: 'Select a valid library item.' })
   const tv = await resolvePlaybackTv(request.socket.remoteAddress)
   if (!(await getMountState()).mounted) return sendJson(response, 409, { error: 'The expected storage drive is not mounted.' })
 
-  const { items: [item] } = await getLibraryItems({ hash: id[1], fileIndex: Number(id[2]) })
+  if (movie) return sendJson(response, 200, await playInPlex(await resolveRadarMoviePlayback(id), tv))
+
+  const { items: [item] } = await getLibraryItems({ hash: download[1], fileIndex: Number(download[2]) })
   if (!item) return sendJson(response, 404, { error: 'This download is no longer seeding.' })
   if (item.playStatus !== 'ready') return sendJson(response, 409, { error: 'This file is not ready in Plex. Refresh Reel Library and try again.' })
   return sendJson(response, 200, await playInPlex(item.media, tv))
@@ -518,28 +618,64 @@ async function linkPromotionFile(file) {
   }
 }
 
-export async function autoPromoteVerifiedTorrent(torrent, {
+async function prepareAutoPromotionDestination() {
+  await mkdir(MOVIE_DIR, { recursive: true })
+  if (await realpath(MOVIE_DIR) !== MOVIE_DIR) throw new Error('The movies folder resolves to a different path.')
+}
+
+export function settleCompletedTorrentFiles(torrent, {
   inspectFile = analyzeVideoFile,
   verifyFile = verifyMediaFile,
   promoteFile = linkPromotionFile,
+  prepareDestination = prepareAutoPromotionDestination,
 } = {}) {
-  if (!(torrent.percentDone >= 1)) return []
+  if (!hasCompletedDownload(torrent)) return Promise.resolve({ files: [] })
 
-  const analyzed = await Promise.all((torrent.files || []).map((file, index) => (
-    inspectFile(torrent, file, index, null)
-  )))
-  const files = analyzed.filter(Boolean)
-  const ready = files.filter((file) => file.state === 'ready')
-  if (!ready.length || files.some((file) => (
-    !['ready', 'promoted'].includes(file.state) || !(file.bytesCompleted >= file.size)
-  ))) return []
+  const key = `${torrent.id}:${torrent.hashString}`
+  const pending = autoPromotionInFlight.get(key)
+  if (pending) return pending
 
-  const verifications = await Promise.all(files.map((file) => verifyFile(file._source)))
-  if (!verifications.every((result) => result?.state === 'verified')) return []
+  const inspectFiles = async () => {
+    const inspected = await Promise.all((torrent.files || []).map((file, index) => (
+      inspectFile(torrent, file, index, null)
+    )))
+    return inspected.filter(Boolean)
+  }
 
-  const results = []
-  for (const file of ready) results.push(await promoteFile(file))
-  return results
+  // Relay and the background scan share the inspection through the final link check.
+  const work = (async () => {
+    const files = await inspectFiles()
+    const ready = files.filter((file) => file.state === 'ready' && file.bytesCompleted >= file.size)
+    if (!ready.length) return { files }
+
+    const verifications = await Promise.all(ready.map((file) => verifyFile(file._source)))
+    const eligible = ready.filter((_, index) => {
+      const state = verifications[index]?.state
+      return state === 'verified' || state === 'compatible'
+    })
+    if (!eligible.length) return { files }
+
+    try {
+      await prepareDestination()
+    } catch (error) {
+      return { files, error: error.message }
+    }
+
+    let firstFailure
+    for (const file of eligible) {
+      const result = await promoteFile(file)
+      if (result.state === 'promoted') {
+        plexCache = { expiresAt: 0, value: null }
+        console.info(`[Reel Relay] Automatically promoted file ${result.index} from torrent ${torrent.id}.`)
+      } else if (result.state === 'error' && !firstFailure) {
+        firstFailure = `Torrent ${torrent.id}, file ${result.index}: ${result.message}`
+      }
+    }
+    return { files: await inspectFiles(), error: firstFailure }
+  })().finally(() => autoPromotionInFlight.delete(key))
+
+  autoPromotionInFlight.set(key, work)
+  return work
 }
 
 export function startAutoPromotion() {
@@ -549,23 +685,17 @@ export function startAutoPromotion() {
     try {
       if (!(await getMountState()).mounted) return
       const { torrents = [] } = await transmissionRpc('torrent-get', {
-        fields: ['id', 'percentDone', 'downloadDir', 'files', 'fileStats'],
+        fields: [
+          ...TRANSMISSION_ACTIVITY_FIELDS, 'hashString', 'percentDone', 'leftUntilDone',
+          'downloadDir', 'files', 'fileStats', 'doneDate',
+        ],
       })
-      await mkdir(MOVIE_DIR, { recursive: true })
-      if (await realpath(MOVIE_DIR) !== MOVIE_DIR) throw new Error('The movies folder resolves to a different path.')
+      torrents.sort((first, second) => second.doneDate - first.doneDate)
 
       let firstFailure
       for (const torrent of torrents) {
-        const results = await autoPromoteVerifiedTorrent(torrent)
-        for (const result of results) {
-          if (result.state === 'promoted') {
-            plexCache.expiresAt = 0
-            console.info(`[Reel Relay] Automatically promoted Verified file ${result.index} from torrent ${torrent.id}.`)
-          }
-          if (result.state === 'error' && !firstFailure) {
-            firstFailure = `Torrent ${torrent.id}, file ${result.index}: ${result.message}`
-          }
-        }
+        const { error } = await settleCompletedTorrentFiles(torrent)
+        firstFailure ||= error
       }
       if (firstFailure) throw new Error(firstFailure)
       lastError = null
@@ -615,7 +745,7 @@ async function promoteSelectedFiles(torrentId, requestedIndexes) {
 
   const promoted = results.filter((result) => result.state === 'promoted').length
   const failed = results.filter((result) => result.state === 'error').length
-  plexCache.expiresAt = 0
+  plexCache = { expiresAt: 0, value: null }
   return { torrentId, promoted, failed, results }
 }
 

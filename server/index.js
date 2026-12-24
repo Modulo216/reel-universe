@@ -6,9 +6,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rankAvFitResults } from './av-fit.js'
 import { buildFeedUrl, parseRssFeed, validateRecommendedFeedUrl } from './feed.js'
-import { findMovieSearchMatches } from './movie-library.js'
 import { addRadarTorrent } from './radar-transmission.js'
-import { handleRelayApi, startAutoPromotion } from './relay.js'
+import { getRadarLibraryMatches, handleRelayApi, startAutoPromotion } from './relay.js'
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DIST_DIR = path.join(PROJECT_ROOT, 'dist')
@@ -244,7 +243,7 @@ async function handleRequest(request, response) {
       }
       if (url.pathname === '/api/radar/library-matches') {
         try {
-          return sendJson(response, 200, { matches: await findMovieSearchMatches(query) })
+          return sendJson(response, 200, await getRadarLibraryMatches(query))
         } catch (error) {
           console.error('[Reel Radar] Movie library search failed:', error.message)
           return sendJson(response, 503, { error: 'The movie library could not be checked.' })
