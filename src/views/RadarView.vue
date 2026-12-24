@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import ReelToast from '../components/ReelToast.vue'
+import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
 import RefreshButton from '../components/RefreshButton.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
 import { moveViewTab } from '../view-navigation.js'
@@ -520,7 +521,7 @@ onBeforeUnmount(() => {
             Hand-picked releases from your Recommended feed
           </p>
           <p v-else class="feed-caption">
-            Reel Certified puts the strongest title-detected matches for your C4 + Arc Ultra first
+            Title and year matches first, then best fit for your C4 + Arc Ultra
           </p>
           <p v-if="searchCheckFailed" class="feed-caption search-check-status" role="status">The movie library could not be checked.</p>
         </div>
@@ -580,14 +581,16 @@ onBeforeUnmount(() => {
               REEL CERTIFIED <b>#{{ item.avFit.rank }}</b>
             </span>
           </div>
-          <h3>{{ item.title }}</h3>
+          <div class="card-copy">
+            <h3>{{ item.title }}</h3>
+            <p v-if="item.avFit?.signals.length" class="fit-summary">{{ item.avFit.signals.slice(0, 3).join(' · ') }}</p>
+          </div>
           <div class="card-meta">
             <span>{{ item.size }}</span>
             <span class="seed-count"><i></i>{{ item.seeders }} seeds</span>
           </div>
           <div class="card-footer">
-            <span v-if="item.avFit" class="fit-summary">{{ item.avFit.signals.slice(0, 3).join(' · ') }}</span>
-            <span v-else>{{ item.publishedLabel }}</span>
+            <span>{{ item.publishedLabel }}</span>
             <span class="details-cue">DETAILS <b>›</b></span>
           </div>
         </button>
@@ -595,7 +598,14 @@ onBeforeUnmount(() => {
     </section>
 
     <div v-if="searchWarning || selectedItem" class="modal-backdrop" role="presentation" @click.self="closeModal">
-      <section class="detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+      <section
+        class="detail-modal"
+        :class="selectedItem?.avFit ? `certified-rank-${selectedItem.avFit.rank}` : null"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="detail-title"
+      >
+        <ReelVerifiedSeal v-if="selectedItem?.avFit && !warningMatches.length" class="certified-watermark" certified />
         <div v-if="warningMatches.length" class="detail-content library-warning" :class="{ 'search-warning': searchWarning }">
           <h2 id="detail-title">Possible duplicate</h2>
           <p v-if="searchWarning">Files in your movie library match “{{ activeQuery }}”.</p>

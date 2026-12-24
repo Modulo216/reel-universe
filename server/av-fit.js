@@ -1,3 +1,5 @@
+import { searchRelevance } from './search-relevance.js'
+
 const MAX_PREFERRED_GB = 10
 const MIN_CERTIFIED_SCORE = 55
 const CERTIFIED_LIMIT = 3
@@ -135,23 +137,19 @@ export function analyzeAvFit(item) {
   return { eligible, score, signals, sizeGb }
 }
 
-export function rankAvFitResults(items) {
-  const analyzed = items.map((item, index) => ({ item, index, analysis: analyzeAvFit(item) }))
-  const certified = analyzed
-    .filter(({ analysis }) => analysis.eligible)
-    .sort((left, right) => right.analysis.score - left.analysis.score
+export function rankAvFitResults(items, query = '') {
+  const relevance = searchRelevance(query, items)
+  const ranked = items
+    .map((item, index) => ({ item, index, analysis: analyzeAvFit(item), relevance: relevance[index] }))
+    .sort((left, right) => right.relevance - left.relevance
+      || Number(right.analysis.eligible) - Number(left.analysis.eligible)
+      || right.analysis.score - left.analysis.score
       || Number(right.item.seeders || 0) - Number(left.item.seeders || 0)
       || left.index - right.index)
-    .slice(0, CERTIFIED_LIMIT)
 
-  const ranks = new Map(certified.map((entry, index) => [entry.item.id, {
-    rank: index + 1,
-    label: 'Reel Certified',
-    signals: entry.analysis.signals,
-  }]))
-
-  return [
-    ...certified.map(({ item }) => ({ ...item, avFit: ranks.get(item.id) })),
-    ...analyzed.filter(({ item }) => !ranks.has(item.id)).map(({ item }) => item),
-  ]
+  let certifiedCount = 0
+  return ranked.map(({ item, analysis }) => {
+    if (!analysis.eligible || certifiedCount >= CERTIFIED_LIMIT) return item
+    return { ...item, avFit: { rank: ++certifiedCount, label: 'Reel Certified', signals: analysis.signals } }
+  })
 }

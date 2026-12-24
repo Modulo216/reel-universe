@@ -9,7 +9,7 @@ const RELEASE_TAG = /^(?:\d{3,4}[pi]|4k|uhd|blu-?ray|b[dr]rip|dvd(?:rip)?|hdtv|w
 const EDITION_TAGS = /\b(?:extended(?: cut| edition)?|directors cut|theatrical(?: cut| edition)?|unrated|remastered|special edition|criterion(?: collection)?)$/
 const MAX_MATCHES = 5
 
-function normalizeTitle(value) {
+export function normalizeTitle(value) {
   return value.normalize('NFKD').toLowerCase()
     .replace(/\p{M}/gu, '')
     .replace(/['’‘]/g, '')

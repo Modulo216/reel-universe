@@ -4,7 +4,7 @@ Reel Universe is a LAN-only, TV-first Vue app that combines Reel Radar discovery
 
 ## Views
 
-- **Radar** is the default landing experience. It loads the private Recommended feed, refreshes it every five minutes while visible, supports category-scoped movie and TV searches, and can send a selected release directly to Transmission. Search results promote up to three title-detected AV matches as Reel Certified; the Recommended feed is never ranked.
+- **Radar** is the default landing experience. It loads the private Recommended feed, refreshes it every five minutes while visible, supports category-scoped movie and TV searches, and can send a selected release directly to Transmission. Searches rank title and year matches first, then sort by AV fit within each group. The first three releases that qualify for Reel Certified receive the badge. The Recommended feed keeps its original order.
 - **Relay** manages completed downloads and hard-links selected or automatically verified files into `/storage/movies`. Removing a torrent and its download data preserves any movie links.
 - **Library** shows completed videos that Transmission is currently seeding, newest first. It displays ffprobe details and the Reel Verified watermark. A promoted file can play on the LG TV as soon as Plex indexes it.
 - **Reel Verified** is deliberately selective: a file must be 1080p–4K, HEVC or AV1, 10/12-bit, E-AC-3, 5.1+, no larger than 10 GB, and free of compatibility warnings. TrueHD is flagged for review because the LG C4 native Plex app transcodes it instead of passing it through; playable files that miss the premium bar remain unbadged.

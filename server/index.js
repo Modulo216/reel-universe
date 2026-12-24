@@ -134,7 +134,7 @@ async function getFeed(query) {
     query,
     fetchedAt: new Date().toISOString(),
     lastBuildDate: feed.lastBuildDate,
-    items: query ? rankAvFitResults(items) : items,
+    items: query ? rankAvFitResults(items, query) : items,
   }
   if (cache.size >= 100 && !cache.has(key)) cache.delete(cache.keys().next().value)
   cache.set(key, { cachedAt: Date.now(), payload, sources })

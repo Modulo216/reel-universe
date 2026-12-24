@@ -1,13 +1,20 @@
 <script setup>
 import { useId } from 'vue'
 
+defineProps({ certified: Boolean })
+
 const id = useId()
 const gold = `url(#${id}-gold)`
 const wash = `url(#${id}-wash)`
 </script>
 
 <template>
-  <div class="reel-verified-seal" aria-label="Reel Verified — premium AV fit">
+  <div
+    class="reel-verified-seal"
+    :class="{ 'certified-seal': certified }"
+    :aria-label="certified ? undefined : 'Reel Verified — premium AV fit'"
+    :aria-hidden="certified ? 'true' : undefined"
+  >
     <svg viewBox="0 0 220 220" role="img" aria-hidden="true">
       <defs>
         <linearGradient :id="`${id}-gold`" x1="0" y1="0" x2="1" y2="1">
@@ -41,9 +48,9 @@ const wash = `url(#${id}-wash)`
 
         <path class="seal-ribbon" d="M22 86h176l-10 24 10 24H22l10-24-10-24Z" />
         <path class="seal-ribbon-edge" d="M32 88h156v44H32z" />
-        <text x="110" y="119" class="seal-title">VERIFIED</text>
+        <text x="110" y="119" class="seal-title">{{ certified ? 'CERTIFIED' : 'VERIFIED' }}</text>
 
-        <text x="110" y="158" class="seal-premium">PREMIUM AV</text>
+        <text x="110" y="158" class="seal-premium">{{ certified ? 'AV FIT' : 'PREMIUM AV' }}</text>
         <text x="110" y="178" class="seal-stars seal-stars-bottom">★  C4 + ARC  ★</text>
       </g>
     </svg>
@@ -120,6 +127,10 @@ svg {
   fill: #34250f;
   font-size: 27px;
   letter-spacing: 0.8px;
+}
+
+.certified-seal .seal-title {
+  font-size: 24px;
 }
 
 .seal-premium {
