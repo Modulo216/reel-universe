@@ -1,12 +1,12 @@
 {
   "id": "com.shadey216.reelradar",
-  "version": "3.0.0",
+  "version": "3.0.2",
   "vendor": "Shadey216",
   "type": "web",
   "main": "index.html",
   "title": "Reel Universe",
-  "icon": "icon.png",
-  "largeIcon": "largeicon.png",
+  "icon": "play-orbit.png",
+  "largeIcon": "play-orbit-large.png",
   "requiredACG": [],
   "disableBackHistoryAPI": true
 }
