@@ -454,6 +454,10 @@ main {
   margin: 6px 0 34px;
 }
 
+.download-section .notice + .download-list {
+  margin-top: 12px;
+}
+
 .download-heading {
   display: flex;
   align-items: flex-end;

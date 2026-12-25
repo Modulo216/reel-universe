@@ -22,6 +22,10 @@ const CSRF_TOKEN = randomBytes(24).toString('base64url')
 const AUTO_PROMOTE_INTERVAL_MS = 15_000
 const TRANSMISSION_SEEDING = 6
 const LIBRARY_FIELDS = ['hashString', 'name', 'percentDone', 'downloadDir', 'files', 'fileStats', 'status', 'addedDate', 'doneDate']
+const RELAY_DOWNLOAD_FIELDS = [
+  ...TRANSMISSION_ACTIVITY_FIELDS, 'name', 'percentDone', 'totalSize', 'eta', 'leftUntilDone',
+  'isStalled', 'error', 'errorString', 'addedDate', 'activityDate',
+]
 const POSTER_WINDOW_MS = 5 * 60_000
 
 function configuredThreshold(value, fallback) {
@@ -414,51 +418,47 @@ function hasCompletedDownload(torrent) {
   return torrent.percentDone >= 1 && !(torrent.leftUntilDone > 0)
 }
 
+function activeDownloads(torrents) {
+  const downloadRank = { 4: 0, 3: 1, 2: 2, 1: 3, 0: 4 }
+  return torrents.filter((torrent) => !hasCompletedDownload(torrent)).map(mapActiveDownload).sort((first, second) => (
+    (downloadRank[first.status] ?? 5) - (downloadRank[second.status] ?? 5)
+    || second.rateDownload - first.rateDownload
+    || second.addedDate - first.addedDate
+  ))
+}
+
+export async function getRelayDownloads({ rpc = transmissionRpc } = {}) {
+  const { torrents = [] } = await rpc('torrent-get', { fields: RELAY_DOWNLOAD_FIELDS })
+  return activeDownloads(torrents)
+}
+
 export async function getRelayTorrents(ids = undefined, {
   rpc = transmissionRpc,
   settleFiles = settleCompletedTorrentFiles,
   getPlex = getPlexState,
 } = {}) {
   const fields = [
-    ...TRANSMISSION_ACTIVITY_FIELDS,
+    ...RELAY_DOWNLOAD_FIELDS,
     'hashString',
-    'name',
-    'percentDone',
     'downloadDir',
     'files',
     'fileStats',
-    'addedDate',
     'doneDate',
-    'totalSize',
     'secondsSeeding',
     'uploadRatio',
     'uploadedEver',
     'rateUpload',
-    'eta',
-    'leftUntilDone',
-    'isStalled',
-    'error',
-    'errorString',
-    'activityDate',
   ]
   const args = { fields, ...(ids ? { ids } : {}) }
   const { torrents = [] } = await rpc('torrent-get', args)
   const completed = torrents.filter(hasCompletedDownload).sort((first, second) => second.doneDate - first.doneDate)
-  const downloads = torrents.filter((torrent) => !hasCompletedDownload(torrent)).map(mapActiveDownload)
   const settled = await Promise.all(completed.map((torrent) => settleFiles(torrent)))
   const plex = await getPlex()
   const analyzed = completed.map((torrent, index) => analyzeTorrent(torrent, settled[index].files, plex))
 
   const rank = { ready: 0, partial: 1, blocked: 2, empty: 3, promoted: 4 }
   analyzed.sort((first, second) => (rank[first.promotionState] - rank[second.promotionState]) || (second.doneDate - first.doneDate))
-  const downloadRank = { 4: 0, 3: 1, 2: 2, 1: 3, 0: 4 }
-  downloads.sort((first, second) => (
-    (downloadRank[first.status] ?? 5) - (downloadRank[second.status] ?? 5)
-    || second.rateDownload - first.rateDownload
-    || second.addedDate - first.addedDate
-  ))
-
-  return { torrents: analyzed, downloads }
+  return { torrents: analyzed, downloads: activeDownloads(torrents) }
 }
 
 async function getCompletedTorrents(ids = undefined) {
@@ -849,6 +849,11 @@ export async function handleRelayApi(request, response, url) {
         csrfToken: CSRF_TOKEN,
         minimumVideoSize: MIN_VIDEO_SIZE,
       })
+    }
+
+    if (request.method === 'GET' && url.pathname === '/api/relay/downloads') {
+      const downloads = await getRelayDownloads()
+      return sendJson(response, 200, { downloads, refreshedAt: new Date().toISOString() })
     }
 
     if (request.method === 'GET' && url.pathname === '/api/relay/torrents') {

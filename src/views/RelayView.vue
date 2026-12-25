@@ -11,22 +11,26 @@ const emit = defineEmits(['navigate'])
 const status = ref(null)
 const torrents = ref([])
 const downloads = ref([])
-const loading = ref(true)
-const refreshing = ref(false)
+const loadingCompleted = ref(true)
+const refreshingDownloads = ref(false)
 const promoting = ref(false)
 const removing = ref(false)
-const error = ref('')
+const completedError = ref('')
+const downloadError = ref('')
 const confirmTorrent = ref(null)
 const removeConfirmTorrent = ref(null)
 const toast = ref(null)
 const nowMs = ref(Date.now())
 const torrentSnapshotAtMs = ref(Date.now())
+const downloadSnapshotAtMs = ref(Date.now())
 const selections = reactive({})
-let refreshTimer
+const refreshController = new AbortController()
+const { signal } = refreshController
+let completedRefreshTimer
+let downloadRefreshTimer
 let clockTimer
 let toastTimer
-let loadPromise
-let viewMounted = false
+let completedRequest
 
 const FAST_REFRESH_MS = 10_000
 const IDLE_REFRESH_MS = 60_000
@@ -86,43 +90,66 @@ function syncSelections() {
   }
 }
 
-function scheduleNextRefresh() {
-  clearTimeout(refreshTimer)
-  if (!viewMounted) return
-  const delay = fastDownloadRefresh.value ? FAST_REFRESH_MS : IDLE_REFRESH_MS
-  refreshTimer = setTimeout(() => loadData({ quiet: true }), delay)
-}
-
-function loadData({ quiet = false } = {}) {
-  if (loadPromise) return loadPromise
-
-  const request = (async () => {
-    if (quiet) refreshing.value = true
-    else loading.value = true
-    error.value = ''
+function loadCompleted() {
+  if (completedRequest || signal.aborted) return completedRequest
+  clearTimeout(completedRefreshTimer)
+  completedRequest = (async () => {
     try {
-      status.value = await fetchJson('/api/relay/status')
+      status.value = await fetchJson('/api/relay/status', { signal })
       if (!status.value.storage.mounted) throw new Error('The storage drive is not mounted. Run the media startup script first.')
       if (!status.value.transmission.online) throw new Error('Transmission is offline. Start the media stack and refresh.')
-      const data = await fetchJson('/api/relay/torrents')
+      const data = await fetchJson('/api/relay/torrents', { signal })
       torrents.value = data.torrents || []
-      downloads.value = data.downloads || []
       torrentSnapshotAtMs.value = Date.parse(data.refreshedAt) || Date.now()
       nowMs.value = Date.now()
       syncSelections()
+      completedError.value = ''
     } catch (requestError) {
-      error.value = requestError.message
+      if (!signal.aborted) completedError.value = requestError.message
     } finally {
-      loading.value = false
-      refreshing.value = false
+      loadingCompleted.value = false
     }
-  })()
-
-  loadPromise = request
-  return request.finally(() => {
-    if (loadPromise === request) loadPromise = null
-    scheduleNextRefresh()
+  })().finally(() => {
+    completedRequest = null
+    if (!signal.aborted) completedRefreshTimer = setTimeout(loadCompleted, IDLE_REFRESH_MS)
   })
+  return completedRequest
+}
+
+async function refreshCompletedAfterCurrent() {
+  // An in-flight request may have read Transmission before the latest change.
+  if (completedRequest) await completedRequest
+  return loadCompleted()
+}
+
+async function loadDownloads() {
+  if (refreshingDownloads.value || signal.aborted) return
+  clearTimeout(downloadRefreshTimer)
+  refreshingDownloads.value = true
+  try {
+    const data = await fetchJson('/api/relay/downloads', { signal })
+    const nextDownloads = data.downloads
+    const nextIds = new Set(nextDownloads.map(({ id }) => id))
+    const downloadLeftQueue = downloads.value.some(({ id }) => !nextIds.has(id))
+    downloads.value = nextDownloads
+    downloadSnapshotAtMs.value = Date.parse(data.refreshedAt) || Date.now()
+    nowMs.value = Date.now()
+    downloadError.value = ''
+    if (downloadLeftQueue) void refreshCompletedAfterCurrent()
+  } catch (requestError) {
+    if (!signal.aborted) downloadError.value = requestError.message
+  } finally {
+    refreshingDownloads.value = false
+    if (!signal.aborted) {
+      const delay = fastDownloadRefresh.value ? FAST_REFRESH_MS : IDLE_REFRESH_MS
+      downloadRefreshTimer = setTimeout(loadDownloads, delay)
+    }
+  }
+}
+
+function refreshRelay() {
+  void loadDownloads()
+  void loadCompleted()
 }
 
 function toggleSelection(torrentId, fileIndex) {
@@ -163,7 +190,7 @@ async function promoteTorrent() {
     confirmTorrent.value = null
     if (result.failed) showToast(`${result.promoted} promoted, ${result.failed} need attention.`, 'warning')
     else showToast(result.promoted === 1 ? 'Movie linked to the movies folder.' : `${result.promoted} movies linked to the movies folder.`)
-    await loadData({ quiet: true })
+    await refreshCompletedAfterCurrent()
   } catch (requestError) {
     showToast(requestError.message, 'error')
   } finally {
@@ -208,7 +235,7 @@ async function removeTorrentData() {
     removeConfirmTorrent.value = null
     const currentTorrent = torrents.value.find(({ hashString }) => hashString === torrent.hashString)
     if (currentTorrent) delete selections[currentTorrent.id]
-    await loadData({ quiet: true })
+    await refreshCompletedAfterCurrent()
     showToast(
       preservedMovies
         ? 'Torrent and download data removed. Promoted movies remain in Plex.'
@@ -274,7 +301,7 @@ function formatProgress(download) {
 function liveDownloadEta(download) {
   if (!Number.isFinite(download.etaSeconds)) return null
   const elapsed = download.status === 4
-    ? Math.max(0, Math.floor((nowMs.value - torrentSnapshotAtMs.value) / 1000))
+    ? Math.max(0, Math.floor((nowMs.value - downloadSnapshotAtMs.value) / 1000))
     : 0
   return Math.max(0, download.etaSeconds - elapsed)
 }
@@ -466,17 +493,17 @@ function onKeyDown(event) {
 }
 
 onMounted(() => {
-  viewMounted = true
-  window.scrollTo(0, 0)
   window.addEventListener('keydown', onKeyDown)
-  loadData().then(focusRelayLanding)
+  refreshRelay()
+  focusRelayLanding()
   clockTimer = setInterval(() => { nowMs.value = Date.now() }, 1000)
 })
 
 onBeforeUnmount(() => {
-  viewMounted = false
+  refreshController.abort()
   clearInterval(clockTimer)
-  clearTimeout(refreshTimer)
+  clearTimeout(completedRefreshTimer)
+  clearTimeout(downloadRefreshTimer)
   clearTimeout(toastTimer)
   window.removeEventListener('keydown', onKeyDown)
 })
@@ -527,7 +554,7 @@ onBeforeUnmount(() => {
           <h1>Ready to relay</h1>
         </div>
 
-        <RefreshButton :busy="loading || refreshing" @refresh="loadData({ quiet: true })" />
+        <RefreshButton :busy="refreshingDownloads" @refresh="refreshRelay" />
       </section>
 
       <section class="stat-grid" aria-label="Media summary">
@@ -549,18 +576,23 @@ onBeforeUnmount(() => {
         </article>
       </section>
 
-      <section v-if="!loading && !error && downloads.length" class="download-section" aria-labelledby="downloads-heading">
+      <section v-if="downloads.length || downloadError" class="download-section" aria-labelledby="downloads-heading">
         <div class="download-heading">
           <div>
             <p class="section-kicker">TRANSMISSION ACTIVE</p>
             <h2 id="downloads-heading">In progress</h2>
           </div>
-          <span class="download-cadence" :class="{ live: fastDownloadRefresh }">
+          <span v-if="!downloadError" class="download-cadence" :class="{ live: fastDownloadRefresh }">
             <i></i> AUTO · {{ refreshIntervalSeconds }} SEC
           </span>
         </div>
 
-        <div class="download-list">
+        <div v-if="downloadError" class="notice error-notice" role="status">
+          <span aria-hidden="true">!</span>
+          <div><strong>Download progress unavailable</strong><p>{{ downloadError }}</p></div>
+        </div>
+
+        <div v-if="downloads.length" class="download-list">
           <article
             v-for="download in downloads"
             :key="download.id"
@@ -607,7 +639,7 @@ onBeforeUnmount(() => {
       </section>
 
       <div class="relay-library">
-        <section v-if="loading || error" class="library-section" aria-labelledby="library-loading-heading">
+        <section v-if="loadingCompleted || completedError" class="library-section" aria-labelledby="library-loading-heading">
           <div class="library-heading">
             <div>
               <p class="section-kicker">RELAY LIBRARY</p>
@@ -615,13 +647,13 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div v-if="error" class="notice error-notice">
+          <div v-if="completedError" class="notice error-notice">
             <span>!</span>
-            <div><strong>Relay unavailable</strong><p>{{ error }}</p></div>
-            <button class="reel-control" data-relay-action @click="loadData()">Try again</button>
+            <div><strong>Completed library unavailable</strong><p>{{ completedError }}</p></div>
+            <button class="reel-control" data-relay-action @click="loadCompleted">Try again</button>
           </div>
 
-          <div v-if="loading" class="skeleton-list" aria-label="Loading downloads">
+          <div v-if="loadingCompleted" class="skeleton-list" aria-label="Loading completed downloads">
             <div v-for="index in 3" :key="index" class="skeleton-card"><i></i><i></i><i></i></div>
           </div>
         </section>
