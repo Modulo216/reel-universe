@@ -329,6 +329,19 @@ async function waitForTargetPlexClient({ targetClient, token, requestPlex, wait 
   throw playbackError('Plex on the LG TV did not become ready after launch.', 504)
 }
 
+async function plexMachineIdentifier(requestPlex, token) {
+  const identity = await requestPlex('/identity', { token })
+  const machineIdentifier = identity?.MediaContainer?.machineIdentifier
+  if (typeof machineIdentifier !== 'string' || !machineIdentifier) throw playbackError('Plex did not return a server identifier.')
+  return machineIdentifier
+}
+
+export async function plexWebMovieUrl({ ratingKey }, { requestPlex = plexRequest } = {}) {
+  const machineIdentifier = await plexMachineIdentifier(requestPlex)
+  const key = encodeURIComponent(`/library/metadata/${ratingKey}`)
+  return `http://${PLEX_SERVER_ADDRESS}:32400/web/index.html#!/server/${encodeURIComponent(machineIdentifier)}/details?key=${key}`
+}
+
 async function runPlayback({ ratingKey, mediaIndex, offset = 0 }, tv, {
   launchPlex = launchPlexViaSsap,
   requestPlex = plexRequest,
@@ -337,9 +350,7 @@ async function runPlayback({ ratingKey, mediaIndex, offset = 0 }, tv, {
 } = {}) {
   const token = String(await readToken()).trim()
   if (!token) throw playbackError('The Plex token file is empty.')
-  const identity = await requestPlex('/identity', { token })
-  const machineIdentifier = identity?.MediaContainer?.machineIdentifier
-  if (typeof machineIdentifier !== 'string' || !machineIdentifier) throw playbackError('Plex did not return a server identifier.')
+  const machineIdentifier = await plexMachineIdentifier(requestPlex, token)
 
   const launch = await launchPlex(tv)
   if (launch.coldStart) await wait(PLEX_COLD_READY_DELAY_MS)

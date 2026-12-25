@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import PlaybackDestinationPicker from '../components/PlaybackDestinationPicker.vue'
 import ReelToast from '../components/ReelToast.vue'
 import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
 import RefreshButton from '../components/RefreshButton.vue'
@@ -27,8 +28,10 @@ const clock = ref(new Date())
 const csrfToken = ref('')
 const addingToTransmission = ref(false)
 const playingMatchId = ref('')
+const destinationChoice = ref(null)
 const toast = ref(null)
 
+let destinationTrigger
 let requestController
 let refreshTimer
 let clockTimer
@@ -222,18 +225,39 @@ async function playSearchMatch(match, button) {
   toast.value = null
 
   try {
-    await requestPlexPlayback(match.id, warning.csrfToken)
+    const result = await requestPlexPlayback(match.id, warning.csrfToken)
+    if (result.status === 'choose-destination') {
+      if (searchWarning.value === warning) {
+        destinationTrigger = button
+        destinationChoice.value = { ...result, id: match.id, title: match.filename, csrfToken: warning.csrfToken }
+      }
+      return
+    }
     if (searchWarning.value === warning) await closeModal()
     showToast(match.filename, 'success', 7000, 'Sent to Plex')
   } catch (playbackError) {
     showToast(playbackError.message, 'error', 7000, 'Playback failed')
   } finally {
     playingMatchId.value = ''
-    if (searchWarning.value === warning) {
+    if (searchWarning.value === warning && !destinationChoice.value) {
       await nextTick()
       focusElement(button)
     }
   }
+}
+
+async function cancelDestination() {
+  destinationChoice.value = null
+  await nextTick()
+  focusElement(destinationTrigger)
+  destinationTrigger = null
+}
+
+async function finishDestination(title, message) {
+  destinationChoice.value = null
+  destinationTrigger = null
+  await closeModal()
+  showToast(message, 'success', 7000, title)
 }
 
 const selectedItemId = ref('')
@@ -419,6 +443,7 @@ function moveFocus(direction) {
 }
 
 function onKeyDown(event) {
+  if (destinationChoice.value) return
   const code = event.keyCode || event.which
 
   if (searchWarning.value && event.key === 'Tab') {
@@ -632,7 +657,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div v-if="searchWarning || selectedItem" class="modal-backdrop" role="presentation" @click.self="closeModal">
+    <div v-if="searchWarning || selectedItem" v-show="!destinationChoice" class="modal-backdrop" role="presentation" @click.self="closeModal">
       <section
         class="detail-modal"
         :class="selectedItem?.avFit ? `certified-rank-${selectedItem.avFit.rank}` : null"
@@ -715,6 +740,13 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
+    <PlaybackDestinationPicker
+      v-if="destinationChoice"
+      :choice="destinationChoice"
+      @cancel="cancelDestination"
+      @browser="finishDestination('Opened Plex Web', destinationChoice.title)"
+      @tv="finishDestination('Sent to Plex', $event)"
+    />
     <ReelToast :toast="toast" />
   </main>
 </template>

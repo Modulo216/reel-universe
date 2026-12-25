@@ -5,8 +5,8 @@ import { promisify } from 'node:util'
 import path from 'node:path'
 import { verifyMediaFile } from './media-verification.js'
 import { findMovieSearchMatches, MOVIE_DIR } from './movie-library.js'
-import { resolvePlaybackTv } from './playback-devices.js'
-import { fetchPlexPoster, isPlexPosterPath, playInPlex, plexRequest } from './plex-playback.js'
+import { resolvePlaybackDestination } from './playback-devices.js'
+import { fetchPlexPoster, isPlexPosterPath, playInPlex, plexRequest, plexWebMovieUrl } from './plex-playback.js'
 import {
   describeStorageIo, sampleStorageIo, summarizeTorrentActivity, TRANSMISSION_ACTIVITY_FIELDS,
 } from './transmission-diagnostics.js'
@@ -591,15 +591,21 @@ async function handleLibraryPlay(request, response) {
   const download = /^([a-f0-9]{40}):(\d{1,8})$/i.exec(id)
   const movie = /^movie:[a-f0-9]{24}$/.test(id)
   if (!download && !movie) return sendJson(response, 400, { error: 'Select a valid library item.' })
-  const tv = await resolvePlaybackTv(request.socket.remoteAddress)
   if (!(await getMountState()).mounted) return sendJson(response, 409, { error: 'The expected storage drive is not mounted.' })
+  const { tv, tvs } = await resolvePlaybackDestination(request.socket.remoteAddress, { tvId: body.tvId })
 
-  if (movie) return sendJson(response, 200, await playInPlex(await resolveRadarMoviePlayback(id), tv))
+  let media
+  if (movie) {
+    media = await resolveRadarMoviePlayback(id)
+  } else {
+    const { items: [item] } = await getLibraryItems({ hash: download[1], fileIndex: Number(download[2]) })
+    if (!item) return sendJson(response, 404, { error: 'This download is no longer seeding.' })
+    if (item.playStatus !== 'ready') return sendJson(response, 409, { error: 'This file is not ready in Plex. Refresh Reel Library and try again.' })
+    media = item.media
+  }
 
-  const { items: [item] } = await getLibraryItems({ hash: download[1], fileIndex: Number(download[2]) })
-  if (!item) return sendJson(response, 404, { error: 'This download is no longer seeding.' })
-  if (item.playStatus !== 'ready') return sendJson(response, 409, { error: 'This file is not ready in Plex. Refresh Reel Library and try again.' })
-  return sendJson(response, 200, await playInPlex(item.media, tv))
+  if (tv) return sendJson(response, 200, await playInPlex(media, tv))
+  return sendJson(response, 200, { status: 'choose-destination', browserUrl: await plexWebMovieUrl(media), tvs })
 }
 
 async function linkPromotionFile(file) {

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import LibraryPoster from '../components/LibraryPoster.vue'
+import PlaybackDestinationPicker from '../components/PlaybackDestinationPicker.vue'
 import ReelToast from '../components/ReelToast.vue'
 import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
 import RefreshButton from '../components/RefreshButton.vue'
@@ -15,6 +16,7 @@ const refreshing = ref(false)
 const plexOnline = ref(null)
 const selected = ref(null)
 const playing = ref(false)
+const destinationChoice = ref(null)
 const error = ref('')
 const toast = ref(null)
 const csrfToken = ref('')
@@ -112,10 +114,13 @@ async function playSelected() {
   playing.value = true
   toast.value = null
   try {
-    await requestPlexPlayback(item.id, csrfToken.value)
-    showToast('Sent to Plex', item.title)
-    playing.value = false
-    await closeDetails()
+    const result = await requestPlexPlayback(item.id, csrfToken.value)
+    if (result.status === 'choose-destination') {
+      destinationChoice.value = { ...result, id: item.id, title: item.title, csrfToken: csrfToken.value }
+      playing.value = false
+      return
+    }
+    await finishPlayback('Sent to Plex', item.title)
   } catch (requestError) {
     showToast('Playback failed', requestError.message, 'error')
     playing.value = false
@@ -124,7 +129,21 @@ async function playSelected() {
   }
 }
 
+async function finishPlayback(title, message) {
+  destinationChoice.value = null
+  playing.value = false
+  showToast(title, message)
+  await closeDetails()
+}
+
+async function cancelDestination() {
+  destinationChoice.value = null
+  await nextTick()
+  focus(document.querySelector('[data-library-play]'))
+}
+
 function onKeyDown(event) {
+  if (destinationChoice.value) return
   const code = event.keyCode || event.which
   if (code === 461 || event.key === 'Escape') {
     event.preventDefault()
@@ -248,7 +267,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div v-if="selectedItem" class="library-backdrop" @click.self="closeDetails">
+    <div v-if="selectedItem" v-show="!destinationChoice" class="library-backdrop" @click.self="closeDetails">
       <section class="library-dialog" role="dialog" aria-modal="true" aria-labelledby="library-title" :aria-busy="playing">
         <button class="library-close reel-control" data-library-close type="button" aria-label="Close video details" :disabled="playing" @click="closeDetails">×</button>
         <LibraryPoster :src="selectedItem.posterUrl" eager />
@@ -275,6 +294,13 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
+    <PlaybackDestinationPicker
+      v-if="destinationChoice"
+      :choice="destinationChoice"
+      @cancel="cancelDestination"
+      @browser="finishPlayback('Opened Plex Web', destinationChoice.title)"
+      @tv="finishPlayback('Sent to Plex', $event)"
+    />
     <ReelToast :toast="toast" />
   </main>
 </template>

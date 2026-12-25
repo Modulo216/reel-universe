@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { findPlexApp, playInPlex, plexRequest } from '../server/plex-playback.js'
+import { findPlexApp, playInPlex, plexRequest, plexWebMovieUrl } from '../server/plex-playback.js'
 
 const c4 = { id: 'c4', address: '192.168.0.213', plexClientId: 'plex-c4' }
 const gx = { id: 'gx', address: '192.168.0.201', plexClientId: 'plex-gx' }
@@ -110,4 +110,14 @@ test('sends the resolved TV identifier in the Plex Companion request header', as
       return new Response('{}')
     },
   })
+})
+
+test('builds a local Plex Web movie link without embedding Plex credentials', async () => {
+  const url = await plexWebMovieUrl({ ratingKey: '901' }, {
+    requestPlex: async (pathname) => {
+      assert.equal(pathname, '/identity')
+      return { MediaContainer: { machineIdentifier: 'plex-server-test' } }
+    },
+  })
+  assert.equal(url, 'http://192.168.0.25:32400/web/index.html#!/server/plex-server-test/details?key=%2Flibrary%2Fmetadata%2F901')
 })
