@@ -200,16 +200,17 @@ export async function verifyMediaFile(filePath, { probe = runFfprobe, fileStat =
   const cached = cache.get(filePath)
   if (cached?.signature === signature) return cached.result
 
-  const result = runWithProbeSlot(async () => {
-    try {
-      return analyzeProbe(await probe(filePath), { fileSizeBytes })
-    } catch {
-      return {
-        state: 'unavailable',
-        label: 'Verification unavailable',
-        summary: 'ffprobe could not inspect this file',
-        warnings: ['ffprobe could not inspect this file.'],
-      }
+  const result = runWithProbeSlot(async () => analyzeProbe(await probe(filePath), { fileSizeBytes })).catch((error) => {
+    // execFile terminates timed-out probes with SIGTERM and no exit code.
+    const timedOut = error?.killed === true && error.signal === 'SIGTERM' && error.code === null
+    if (timedOut && cache.get(filePath)?.result === result) {
+      cache.delete(filePath)
+    }
+    return {
+      state: 'unavailable',
+      label: 'Verification unavailable',
+      summary: 'ffprobe could not inspect this file',
+      warnings: ['ffprobe could not inspect this file.'],
     }
   })
 

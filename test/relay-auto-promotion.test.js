@@ -3,6 +3,7 @@ import { link, lstat, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'n
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { verifyMediaFile } from '../server/media-verification.js'
 import { getRelayTorrents, isPromotionHardLink, settleCompletedTorrentFiles } from '../server/relay.js'
 
 test('only treats a distinct regular hard link as a preserved promotion', async (t) => {
@@ -79,6 +80,46 @@ test('promotes both compatible and Verified files and leaves review and unavaila
   const { files } = await settleCompletedTorrentFiles({ id: 2, percentDone: 1, files: names }, deps)
   assert.deepEqual([...promoted], ['verified.mkv', 'compatible.mkv'])
   assert.deepEqual(files.map((file) => file.state), ['promoted', 'promoted', 'ready', 'ready'])
+})
+
+test('retries a timed-out probe on the next scan and promotes the unchanged file', async () => {
+  const name = 'timeout-recovery.mkv'
+  const torrent = { id: 9, percentDone: 1, leftUntilDone: 0, files: [name] }
+  let attempts = 0
+  let linked = false
+  const verifyFile = (filePath) => verifyMediaFile(filePath, {
+    fileStat: async () => ({ size: 123, mtimeMs: 456 }),
+    probe: async () => {
+      attempts += 1
+      if (attempts === 1) {
+        throw Object.assign(new Error('Probe timed out'), { killed: true, signal: 'SIGTERM', code: null })
+      }
+      return { streams: [
+        { codec_type: 'video', codec_name: 'h264', width: 1920, height: 1080 },
+        { codec_type: 'audio', codec_name: 'aac', channels: 2 },
+      ] }
+    },
+  })
+  const deps = {
+    inspectFile: async () => ({
+      state: linked ? 'promoted' : 'ready', size: 123, bytesCompleted: 123, _source: name,
+    }),
+    verifyFile,
+    prepareDestination: async () => {},
+    promoteFile: async () => {
+      linked = true
+      return { state: 'promoted', index: 0 }
+    },
+  }
+
+  const firstScan = await settleCompletedTorrentFiles(torrent, deps)
+  assert.equal(firstScan.files[0].state, 'ready')
+  assert.equal(attempts, 1)
+
+  const nextScan = await settleCompletedTorrentFiles(torrent, deps)
+  assert.equal(nextScan.files[0].state, 'promoted')
+  assert.equal((await verifyFile(name)).state, 'compatible')
+  assert.equal(attempts, 2)
 })
 
 test('waits for Transmission and the file to both report completion', async () => {
