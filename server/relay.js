@@ -1,4 +1,4 @@
-import { link, mkdir, realpath, stat } from 'node:fs/promises'
+import { link, lstat, mkdir, realpath, stat } from 'node:fs/promises'
 import { createHash, randomBytes } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -265,10 +265,12 @@ function asArray(value) {
   return value ? [value] : []
 }
 
-async function sameInode(first, second) {
+export async function isPromotionHardLink(source, destination, destinationStat) {
   try {
-    const [firstStat, secondStat] = await Promise.all([stat(first), stat(second)])
-    return firstStat.dev === secondStat.dev && firstStat.ino === secondStat.ino
+    const [sourceStat, targetStat] = await Promise.all([lstat(source), destinationStat ?? lstat(destination)])
+    return sourceStat.isFile() && targetStat.isFile() && source !== destination
+      && sourceStat.dev === targetStat.dev && sourceStat.ino === targetStat.ino
+      && (await realpath(destination)) === destination
   } catch {
     return false
   }
@@ -312,8 +314,8 @@ async function analyzeVideoFile(torrent, file, index, plex) {
 
   const destination = publicFile.destination
   try {
-    await stat(destination)
-    if (await sameInode(source, destination)) {
+    const destinationStat = await lstat(destination)
+    if (await isPromotionHardLink(source, destination, destinationStat)) {
       return {
         ...publicFile,
         state: 'promoted',
@@ -348,6 +350,7 @@ function analyzeTorrent(torrent, inspected, plex) {
 
   return {
     id: torrent.id,
+    hashString: torrent.hashString,
     name: torrent.name,
     percentDone: torrent.percentDone,
     status: torrent.status,
@@ -615,7 +618,7 @@ async function linkPromotionFile(file) {
     return { ...result, state: 'promoted', message: 'Promoted successfully.' }
   } catch (error) {
     if (error.code === 'EEXIST') {
-      if (await sameInode(file._source, file._destination)) {
+      if (await isPromotionHardLink(file._source, file._destination)) {
         return { ...result, state: 'skipped', message: 'Already promoted.' }
       }
       return { ...result, state: 'error', message: 'A different movie already uses this filename.' }
@@ -624,7 +627,7 @@ async function linkPromotionFile(file) {
   }
 }
 
-async function prepareAutoPromotionDestination() {
+async function preparePromotionDestination() {
   await mkdir(MOVIE_DIR, { recursive: true })
   if (await realpath(MOVIE_DIR) !== MOVIE_DIR) throw new Error('The movies folder resolves to a different path.')
 }
@@ -633,7 +636,7 @@ export function settleCompletedTorrentFiles(torrent, {
   inspectFile = analyzeVideoFile,
   verifyFile = verifyMediaFile,
   promoteFile = linkPromotionFile,
-  prepareDestination = prepareAutoPromotionDestination,
+  prepareDestination = preparePromotionDestination,
 } = {}) {
   if (!hasCompletedDownload(torrent)) return Promise.resolve({ files: [] })
 
@@ -726,7 +729,7 @@ async function promoteSelectedFiles(torrentId, requestedIndexes) {
   const requested = new Set(requestedIndexes.map(Number).filter(Number.isInteger))
   if (requested.size === 0) throw Object.assign(new Error('Select at least one video file.'), { statusCode: 400 })
 
-  await mkdir(MOVIE_DIR, { recursive: true })
+  await preparePromotionDestination()
   const torrent = torrents[0]
   const byIndex = new Map(torrent.files.map((file) => [file.index, file]))
   const results = []
@@ -755,21 +758,22 @@ async function promoteSelectedFiles(torrentId, requestedIndexes) {
   return { torrentId, promoted, failed, results }
 }
 
-export async function removeTorrentAndData(torrentId, { rpc = transmissionRpc, getMount = getMountState } = {}) {
-  if (!Number.isInteger(torrentId) || torrentId < 0) {
-    throw Object.assign(new Error('A valid torrentId is required.'), { statusCode: 400 })
+export async function removeTorrentAndData(hashString, { rpc = transmissionRpc, getMount = getMountState } = {}) {
+  if (typeof hashString !== 'string' || !/^[a-f0-9]{40}$/i.test(hashString)) {
+    throw Object.assign(new Error('A valid torrent hash is required. Refresh Relay and try again.'), { statusCode: 400 })
   }
+  const hash = hashString.toLowerCase()
 
   const mount = await getMount()
   if (!mount.mounted) throw Object.assign(new Error('The expected storage drive is not mounted.'), { statusCode: 409 })
 
   const { torrents = [] } = await rpc('torrent-get', {
-    ids: [torrentId],
-    fields: ['id', 'name', 'percentDone', 'downloadDir'],
+    ids: [hash],
+    fields: ['id', 'hashString', 'name', 'percentDone', 'leftUntilDone', 'downloadDir'],
   })
-  const torrent = torrents.find((candidate) => candidate.id === torrentId)
-  if (!torrent) throw Object.assign(new Error('Torrent not found.'), { statusCode: 404 })
-  if (torrent.percentDone < 0.999999) {
+  const torrent = torrents.find((candidate) => candidate.hashString === hash)
+  if (!torrent) throw Object.assign(new Error('Torrent not found. Refresh Relay and try again.'), { statusCode: 404 })
+  if (torrent.percentDone !== 1 || torrent.leftUntilDone !== 0) {
     throw Object.assign(new Error('Only completed torrents can be removed from Reel Relay.'), { statusCode: 409 })
   }
 
@@ -780,12 +784,13 @@ export async function removeTorrentAndData(torrentId, { rpc = transmissionRpc, g
   }
 
   await rpc('torrent-remove', {
-    ids: [torrentId],
+    // Transmission can reassign numeric IDs, including between these RPC calls.
+    ids: [hash],
     'delete-local-data': true,
   })
 
   return {
-    torrentId,
+    torrentId: torrent.id,
     name: torrent.name,
     removed: true,
     deletedLocalData: true,
@@ -870,10 +875,7 @@ export async function handleRelayApi(request, response, url) {
     if (request.method === 'POST' && url.pathname === '/api/relay/remove') {
       verifyMutationRequest(request)
       const body = await readJsonBody(request)
-      if (!Number.isInteger(body.torrentId)) {
-        return sendJson(response, 400, { error: 'A valid torrentId is required.' })
-      }
-      const result = await removeTorrentAndData(body.torrentId)
+      const result = await removeTorrentAndData(body?.hashString)
       return sendJson(response, 200, result)
     }
 

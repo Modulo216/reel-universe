@@ -220,7 +220,12 @@ async function handleRequest(request, response) {
     return
   }
 
-  const url = new URL(request.url, 'http://reel-radar.local')
+  let url
+  try {
+    url = new URL(request.url, 'http://reel-radar.local')
+  } catch {
+    return sendJson(response, 400, { error: 'Invalid request URL.' })
+  }
 
   try {
     if (url.pathname.startsWith('/api/relay/') || url.pathname === '/api/library' || url.pathname.startsWith('/api/library/')) {

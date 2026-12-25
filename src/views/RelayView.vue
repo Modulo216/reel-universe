@@ -177,9 +177,9 @@ function openRemoveConfirmation(torrent) {
 }
 
 function closeRemoveConfirmation() {
-  const torrentId = removeConfirmTorrent.value?.id
+  const hash = removeConfirmTorrent.value?.hashString
   removeConfirmTorrent.value = null
-  nextTick(() => focusElement(document.querySelector(`[data-remove-torrent="${torrentId}"]`)))
+  nextTick(() => focusElement(document.querySelector(`[data-remove-torrent="${hash}"]`)))
 }
 
 function removalWarning(torrent) {
@@ -202,11 +202,12 @@ async function removeTorrentData() {
         'Content-Type': 'application/json',
         'X-CSRF-Token': status.value.csrfToken,
       },
-      body: JSON.stringify({ torrentId: torrent.id }),
+      body: JSON.stringify({ hashString: torrent.hashString }),
     })
     const preservedMovies = torrent.promotedCount > 0
     removeConfirmTorrent.value = null
-    delete selections[torrent.id]
+    const currentTorrent = torrents.value.find(({ hashString }) => hashString === torrent.hashString)
+    if (currentTorrent) delete selections[currentTorrent.id]
     await loadData({ quiet: true })
     showToast(
       preservedMovies
@@ -726,7 +727,7 @@ onBeforeUnmount(() => {
                   class="remove-button reel-control"
                   :class="{ cleared: torrent.removalClearance?.eligible }"
                   data-relay-action
-                  :data-remove-torrent="torrent.id"
+                  :data-remove-torrent="torrent.hashString"
                   type="button"
                   @click="openRemoveConfirmation(torrent)"
                 >

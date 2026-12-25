@@ -1,6 +1,33 @@
 import assert from 'node:assert/strict'
+import { link, lstat, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
-import { getRelayTorrents, settleCompletedTorrentFiles } from '../server/relay.js'
+import { getRelayTorrents, isPromotionHardLink, settleCompletedTorrentFiles } from '../server/relay.js'
+
+test('only treats a distinct regular hard link as a preserved promotion', async (t) => {
+  const root = await mkdtemp(path.join(await realpath(tmpdir()), 'reel-promotion-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const source = path.join(root, 'source.mkv')
+  const hardLink = path.join(root, 'hard.mkv')
+  const softLink = path.join(root, 'soft.mkv')
+  const aliasedDirectory = path.join(root, 'aliased')
+  const movieDirectory = path.join(root, 'movies')
+  const movie = path.join(movieDirectory, 'movie.mkv')
+  await writeFile(source, 'media fixture')
+  await mkdir(movieDirectory)
+  await Promise.all([
+    link(source, hardLink),
+    link(source, movie),
+    symlink(source, softLink),
+    symlink(movieDirectory, aliasedDirectory),
+  ])
+
+  assert.equal(await isPromotionHardLink(source, hardLink), true)
+  assert.equal(await isPromotionHardLink(source, softLink, await lstat(softLink)), false)
+  assert.equal(await isPromotionHardLink(source, source), false)
+  assert.equal(await isPromotionHardLink(source, path.join(aliasedDirectory, 'movie.mkv')), false)
+})
 
 test('Relay shares the in-flight background link and gets the final file state', async () => {
   const torrent = { id: 1, percentDone: 1, files: ['linked.mkv', 'new.mkv', 'notes.txt'] }
