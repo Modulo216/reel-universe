@@ -113,6 +113,29 @@ test('lists Reel Certified picks before oversized releases for the same title an
   assert.deepEqual(ranked.map(({ avFit }) => avFit?.rank), [1, 2, 3, undefined])
 })
 
+test('keeps Rocky picks together and prefers numbered sequels over incidental title matches', () => {
+  const items = [
+    release('original-large', 'Rocky 1976 2160p BluRay DV HEVC EAC3', '18 GB'),
+    release('original-fit', 'Rocky 1976 1080p BluRay HEVC', '7 GB'),
+    release('horror', 'The Rocky Horror Picture Show 1975 2160p BluRay DV HEVC EAC3', '8 GB'),
+    release('sequel-two', 'Rocky II 1979 1080p BluRay H264 AC3', '7 GB'),
+    release('sequel-three', 'Rocky III 1982 1080p BluRay HEVC EAC3', '6 GB'),
+  ]
+  const broad = rankAvFitResults(items, 'Rocky')
+  assert.deepEqual(broad.map(({ id }) => id), ['original-fit', 'sequel-three', 'sequel-two', 'original-large', 'horror'])
+  assert.deepEqual(broad.map(({ avFit }) => avFit?.rank), [1, 2, 3, undefined, undefined])
+  assert.deepEqual(rankAvFitResults(items, 'Rocky 1976').slice(0, 2).map(({ id }) => id), ['original-fit', 'original-large'])
+})
+
+test('treats Predator as a closer title match than The Predator', () => {
+  const items = [
+    release('the-predator', 'The Predator 2018 2160p DV BluRay HEVC EAC3', '7 GB'),
+    release('predator', 'Predator 1987 1080p WEB-DL H264 EAC3', '5 GB'),
+  ]
+  assert.equal(rankAvFitResults(items, 'Predator')[0].id, 'predator')
+  assert.equal(rankAvFitResults(items, 'The Predator')[0].id, 'the-predator')
+})
+
 test('ramps the size bonus to 7 GB, then uses seeds and date to break ties through 10 GB', () => {
   const title = 'Movie 1080p WEB-DL HEVC EAC3'
   const items = [

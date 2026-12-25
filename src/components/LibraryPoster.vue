@@ -1,22 +1,39 @@
 <script setup>
-import { ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 
-defineProps({
+const props = defineProps({
   src: { type: String, default: '' },
   eager: Boolean,
+  viewport: Boolean,
 })
 
 const failedSrc = ref('')
+const frame = ref(null)
+const enteredViewport = ref(false)
+const supportsObserver = typeof IntersectionObserver === 'function'
+let observer
+
+onMounted(() => {
+  if (!props.viewport || !supportsObserver) return
+  observer = new IntersectionObserver((entries) => {
+    if (!entries.some((entry) => entry.isIntersecting)) return
+    enteredViewport.value = true
+    observer.disconnect()
+  })
+  observer.observe(frame.value)
+})
+
+onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <template>
-  <span class="library-poster" aria-hidden="true">
+  <span ref="frame" class="library-poster" aria-hidden="true">
     <span class="poster-placeholder">▶</span>
     <img
-      v-if="src && src !== failedSrc"
+      v-if="src && src !== failedSrc && (!viewport || eager || enteredViewport || !supportsObserver)"
       :key="src"
       :src="src"
-      :loading="eager ? 'eager' : 'lazy'"
+      :loading="eager || (viewport && enteredViewport) ? 'eager' : 'lazy'"
       decoding="async"
       width="400"
       height="600"
@@ -34,7 +51,7 @@ const failedSrc = ref('')
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: linear-gradient(145deg, #392a1a, #201810);
+  background: var(--poster-background, linear-gradient(145deg, #392a1a, #201810));
 }
 
 .library-poster::before {
@@ -49,7 +66,7 @@ const failedSrc = ref('')
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  color: rgba(255, 201, 117, 0.4);
+  color: var(--poster-placeholder, rgba(255, 201, 117, 0.4));
   font-size: 26px;
   font-size: clamp(18px, 3vw, 34px);
 }

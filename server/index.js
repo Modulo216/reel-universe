@@ -6,6 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rankAvFitResults } from './av-fit.js'
 import { buildFeedUrl, parseRssFeed, validateRecommendedFeedUrl } from './feed.js'
+import { createRadarPosterLookup, radarPosterIdentity, readTmdbToken } from './radar-posters.js'
 import { addRadarTorrent } from './radar-transmission.js'
 import { getRadarLibraryMatches, handleRelayApi, startAutoPromotion } from './relay.js'
 
@@ -18,6 +19,8 @@ const UPSTREAM_TIMEOUT_MS = 15_000
 const MAX_FEED_BYTES = 2 * 1024 * 1024
 const CACHE_TTL_MS = 60_000
 const RADAR_CSRF_TOKEN = randomBytes(24).toString('base64url')
+const RECOMMENDED_FEED_KEY = Symbol('recommended')
+const lookupRadarPoster = createRadarPosterLookup()
 
 const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
@@ -114,18 +117,24 @@ function publicItem(item) {
 }
 
 async function getFeed(query) {
-  const key = query || '__recommended__'
+  const key = query || RECOMMENDED_FEED_KEY
   const cached = cache.get(key)
   if (cached && Date.now() - cached.cachedAt < CACHE_TTL_MS) return cached.payload
 
   const recommendedFeedUrl = await readConfiguredFeedUrl()
   const upstreamUrl = buildFeedUrl(recommendedFeedUrl, query)
-  const xml = await fetchXml(upstreamUrl)
+  const [xml, token] = await Promise.all([fetchXml(upstreamUrl), query ? readTmdbToken() : ''])
   const feed = parseRssFeed(xml)
   const sources = new Map()
+  const posters = new Map()
   const items = feed.items.map((item) => {
     const publicRelease = publicItem(item)
     sources.set(publicRelease.id, { sourceUrl: item.sourceUrl, title: item.title })
+    const poster = token ? radarPosterIdentity(item) : null
+    if (poster) {
+      posters.set(poster.key, poster)
+      publicRelease.posterUrl = `/api/radar/posters/${poster.key}`
+    }
     return publicRelease
   })
   const payload = {
@@ -133,11 +142,30 @@ async function getFeed(query) {
     query,
     fetchedAt: new Date().toISOString(),
     lastBuildDate: feed.lastBuildDate,
+    posterArtEnabled: Boolean(token),
     items: query ? rankAvFitResults(items, query) : items,
   }
   if (cache.size >= 100 && !cache.has(key)) cache.delete(cache.keys().next().value)
-  cache.set(key, { cachedAt: Date.now(), payload, sources })
+  cache.set(key, { cachedAt: Date.now(), payload, sources, posters })
   return payload
+}
+
+async function serveRadarPoster(response, key) {
+  for (const entry of cache.values()) {
+    const identity = entry.posters.get(key)
+    if (!identity) continue
+    const poster = await lookupRadarPoster(identity)
+    if (!poster) break
+
+    setSecurityHeaders(response)
+    response.writeHead(200, {
+      'Content-Type': poster.contentType,
+      'Content-Length': poster.body.length,
+      'Cache-Control': 'private, max-age=3600',
+    })
+    return response.end(poster.body)
+  }
+  return sendJson(response, 404, { error: 'Poster unavailable.' })
 }
 
 function findCachedSource(id) {
@@ -239,6 +267,9 @@ async function handleRequest(request, response) {
       sendJson(response, 200, { status: 'ok', app: 'Reel Universe', version: '3.0.0', feedConfigured: true })
       return
     }
+
+    const posterMatch = /^\/api\/radar\/posters\/([a-f0-9]{24})$/.exec(url.pathname)
+    if (request.method === 'GET' && posterMatch) return await serveRadarPoster(response, posterMatch[1])
 
     if (request.method === 'GET' && ['/api/feed', '/api/radar/library-matches'].includes(url.pathname)) {
       const query = (url.searchParams.get('q') || '').trim()

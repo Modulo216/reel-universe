@@ -4,7 +4,7 @@ Reel Universe is a LAN-only, TV-first Vue app that combines Reel Radar discovery
 
 ## Views
 
-- **Radar** is the default landing experience. It loads the private Recommended feed, refreshes it every five minutes while visible, supports category-scoped movie and TV searches, and can send a selected release directly to Transmission. Searches rank title and year matches first, then sort by AV fit within each group. The first three releases that qualify for Reel Certified receive the badge. The Recommended feed keeps its original order.
+- **Radar** is the default landing experience. It loads the private Recommended feed, refreshes it every five minutes while visible, supports category-scoped movie and TV searches, and can send a selected release directly to Transmission. Searches rank by title and year, then AV fit. Reel Certified picks appear first on title-only searches. When a search specifies a year, results from that year keep their priority. The Recommended feed keeps its original order.
 - **Relay** manages completed downloads and hard-links selected or automatically verified files into `/storage/movies`. Removing a torrent and its download data preserves any movie links.
 - **Library** shows completed videos that Transmission is currently seeding, newest first. It displays ffprobe details and the Reel Verified watermark. A promoted file can play on the LG TV as soon as Plex indexes it.
 - **Reel Verified** is deliberately selective: a file must be 1080p–4K, HEVC or AV1, 10/12-bit, E-AC-3, 5.1+, no larger than 10 GB, and free of compatibility warnings. TrueHD is flagged for review because the LG C4 native Plex app transcodes it instead of passing it through; playable files that miss the premium bar remain unbadged.
@@ -72,6 +72,12 @@ The deployment preserves the Pi's `config/`, `run/`, `node_modules/`, and packag
 Before the first Reel Library deploy on an existing Pi, install its server dependency from the deployed project directory with `npm install --no-save --ignore-scripts ws@8.23.4`. Then run the normal deployment from the Mac.
 
 Reel Cleared defaults to fully promoted torrents that have seeded for 14 days or reached ratio 1.0. Optional persistent overrides can be placed on the Pi in `config/reel-clear-seed-days` and `config/reel-clear-ratio`; deployment preserves both files. The equivalent runtime variables are `REEL_CLEAR_SEED_DAYS` and `REEL_CLEAR_RATIO`.
+
+### Radar poster artwork
+
+Copy the **API Read Access Token** from [TMDB account API settings](https://www.themoviedb.org/settings/api). Save the token on its own line in `config/tmdb-read-token` on the Mac for local testing or `/storage/apps/reel-universe/config/tmdb-read-token` on the Pi for production. Set the file mode to `600`. `TMDB_TOKEN_FILE` can point to a different private token file.
+
+Radar loads posters as search cards scroll into view. Titles need an identifiable release year, or first-air year for series. Missing or ambiguous matches show a placeholder. The TV receives artwork from Reel Universe, and the TMDB request carries only the cleaned title and year.
 
 ### Play in Plex on multiple TVs
 

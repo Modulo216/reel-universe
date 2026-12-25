@@ -1,5 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import tmdbLogo from '../../assets/tmdb-logo.svg'
+import MediaPoster from '../components/LibraryPoster.vue'
 import PlaybackDestinationPicker from '../components/PlaybackDestinationPicker.vue'
 import ReelToast from '../components/ReelToast.vue'
 import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
@@ -13,6 +15,7 @@ const emit = defineEmits(['navigate'])
 const AUTO_REFRESH_MS = 5 * 60 * 1000
 
 const items = ref([])
+const posterArtEnabled = ref(false)
 const searchInput = ref('')
 const activeQuery = ref('')
 const selectedItem = ref(null)
@@ -93,6 +96,7 @@ async function loadFeed({ query = activeQuery.value, silent = false } = {}) {
     if (!response.ok) throw new Error(payload.error || 'Reel Radar could not load the feed.')
 
     items.value = payload.items || []
+    posterArtEnabled.value = payload.posterArtEnabled === true
     fetchedAt.value = payload.fetchedAt || new Date().toISOString()
     lastBuildDate.value = payload.lastBuildDate || ''
     activeQuery.value = payload.query || ''
@@ -581,9 +585,13 @@ onBeforeUnmount(() => {
             Hand-picked releases from your Recommended feed
           </p>
           <p v-else class="feed-caption">
-            Title and year matches first, then best fit for your C4 + Arc Ultra
+            Ranked by title, year, and fit for your C4 + Arc Ultra
           </p>
           <p v-if="searchCheckFailed" class="feed-caption search-check-status" role="status">The movie library could not be checked.</p>
+          <div v-if="!isRecommended && posterArtEnabled" class="poster-credits" aria-label="Artwork credits">
+            <img :src="tmdbLogo" alt="The Movie Database" />
+            <span>This product uses the TMDB API but is not endorsed or certified by TMDB.</span>
+          </div>
         </div>
 
         <div class="refresh-status">
@@ -593,7 +601,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div v-if="loading" class="release-grid" aria-label="Loading releases">
+      <div v-if="loading" class="release-grid" :class="{ 'poster-grid': !isRecommended }" aria-label="Loading releases">
         <article v-for="index in 10" :key="index" class="release-card skeleton-card">
           <div class="skeleton skeleton-tag"></div>
           <div class="skeleton skeleton-title"></div>
@@ -622,7 +630,7 @@ onBeforeUnmount(() => {
         <button class="primary-button reel-control" data-focusable data-nav="state-action" type="button" @click="showRecommended">Back to Recommended</button>
       </div>
 
-      <div v-else class="release-grid">
+      <div v-else class="release-grid" :class="{ 'poster-grid': !isRecommended }">
         <button
           v-for="(item, index) in items"
           :key="item.id"
@@ -635,23 +643,28 @@ onBeforeUnmount(() => {
           @click="rememberAndOpen(item)"
         >
           <div class="card-glow"></div>
-          <div class="card-topline">
-            <span class="category-pill">{{ item.category }}</span>
-            <span v-if="item.avFit" class="certified-badge">
-              REEL CERTIFIED <b>#{{ item.avFit.rank }}</b>
-            </span>
-          </div>
-          <div class="card-copy">
-            <h3>{{ item.title }}</h3>
-            <p v-if="item.avFit?.signals.length" class="fit-summary">{{ item.avFit.signals.slice(0, 3).join(' · ') }}</p>
-          </div>
-          <div class="card-meta">
-            <span>{{ item.size }}</span>
-            <span class="seed-count"><i></i>{{ item.seeders }} seeds</span>
-          </div>
-          <div class="card-footer">
-            <span>{{ item.publishedLabel }}</span>
-            <span class="details-cue">DETAILS <b>›</b></span>
+          <div class="release-layout">
+            <MediaPoster v-if="!isRecommended" class="radar-card-poster" :src="item.posterUrl" viewport />
+            <div class="release-details">
+              <div class="card-topline">
+                <span class="category-pill">{{ item.category }}</span>
+                <span v-if="item.avFit" class="certified-badge">
+                  REEL CERTIFIED <b>#{{ item.avFit.rank }}</b>
+                </span>
+              </div>
+              <div class="card-copy">
+                <h3>{{ item.title }}</h3>
+                <p v-if="item.avFit?.signals.length" class="fit-summary">{{ item.avFit.signals.slice(0, 3).join(' · ') }}</p>
+              </div>
+              <div class="card-meta">
+                <span>{{ item.size }}</span>
+                <span class="seed-count"><i></i>{{ item.seeders }} seeds</span>
+              </div>
+              <div class="card-footer">
+                <span>{{ item.publishedLabel }}</span>
+                <span class="details-cue">DETAILS <b>›</b></span>
+              </div>
+            </div>
           </div>
         </button>
       </div>

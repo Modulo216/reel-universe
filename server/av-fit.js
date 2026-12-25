@@ -137,13 +137,13 @@ export function analyzeAvFit(item) {
 }
 
 export function rankAvFitResults(items, query = '') {
-  const relevance = searchRelevance(query, items)
+  const { scores, year } = searchRelevance(query, items)
   const ranked = items
     .map((item, index) => ({
       item,
       index,
       analysis: analyzeAvFit(item),
-      relevance: relevance[index],
+      relevance: scores[index],
       publishedAtMs: Date.parse(item.publishedAt) || 0,
     }))
     .sort((left, right) => right.relevance - left.relevance
@@ -154,9 +154,16 @@ export function rankAvFitResults(items, query = '') {
       || right.publishedAtMs - left.publishedAtMs
       || left.index - right.index)
 
-  let certifiedCount = 0
-  return ranked.map(({ item, analysis }) => {
-    if (!analysis.eligible || certifiedCount >= CERTIFIED_LIMIT) return item
-    return { ...item, avFit: { rank: ++certifiedCount, label: 'Reel Certified', signals: analysis.signals } }
+  const certified = []
+  const remaining = []
+  const results = ranked.map(({ item, analysis }) => {
+    if (!analysis.eligible || certified.length >= CERTIFIED_LIMIT) {
+      remaining.push(item)
+      return item
+    }
+    const pick = { ...item, avFit: { rank: certified.length + 1, label: 'Reel Certified', signals: analysis.signals } }
+    certified.push(pick)
+    return pick
   })
+  return year ? results : [...certified, ...remaining]
 }

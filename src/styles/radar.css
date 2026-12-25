@@ -381,6 +381,21 @@ small.eyebrow {
   font-size: 19px;
 }
 
+.poster-credits {
+  display: flex;
+  align-items: center;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.poster-credits img {
+  width: 48px;
+  height: auto;
+  flex: 0 0 auto;
+  margin-right: 10px;
+}
+
 .refresh-status {
   flex-wrap: wrap;
   gap: 12px;
@@ -574,6 +589,55 @@ small.eyebrow {
   font-weight: 800;
   letter-spacing: 0.1em;
 }
+
+.release-grid.poster-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.poster-grid .release-card {
+  min-height: 194px;
+  padding: 16px 18px;
+}
+
+.poster-grid .release-layout {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+
+.radar-card-poster {
+  --poster-background: linear-gradient(145deg, #1e3d35, #111f1c);
+  --poster-placeholder: rgba(113, 246, 189, 0.36);
+}
+
+.poster-grid .card-topline {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin: -4px 0 0 -6px;
+}
+
+.poster-grid .card-topline > * {
+  margin: 4px 0 0 6px;
+}
+
+.poster-grid .category-pill {
+  max-width: 100%;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+.poster-grid .certified-badge {
+  padding: 5px 7px;
+  font-size: 10px;
+}
+
+.poster-grid .certified-badge b { font-size: 13px; }
+.poster-grid .card-copy { min-height: 0; margin: 9px 0; }
+.poster-grid .release-card h3 { font-size: 20px; line-height: 1.24; overflow-wrap: break-word; }
+.poster-grid .fit-summary { margin-top: 4px; }
+.poster-grid .card-footer { margin-top: 8px; padding-top: 7px; }
 
 .details-cue b {
   margin-left: 3px;
@@ -932,6 +996,7 @@ small.eyebrow {
   .app-shell { padding-right: 34px; padding-left: 34px; }
   .search-hero { grid-template-columns: 1fr; gap: 22px; }
   .release-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .release-grid.poster-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .transmission-handoff { align-items: stretch; flex-direction: column; }
   .transmission-button { width: 100%; }
 }
@@ -944,6 +1009,8 @@ small.eyebrow {
   .topbar-status .network-pill { display: none; }
   .topbar-status time { font-size: 16px; }
   .network-pill + time { margin-left: 0; }
+  .release-grid.poster-grid { grid-template-columns: minmax(0, 1fr); }
+  .poster-grid .release-layout { grid-template-columns: 76px minmax(0, 1fr); gap: 12px; }
   .detail-modal :deep(.certified-watermark) { width: 57%; }
   .search-warning { padding: 24px; }
   .search-match-row .search-match-play { margin-left: 10px; padding: 0 10px; font-size: 15px; }
