@@ -65,7 +65,9 @@ Build, test, sync both frontend and backend files, restart the Pi service, and v
 npm run deploy
 ```
 
-The deployment preserves the Pi's `config/`, `run/`, `node_modules/`, and packaged webOS apps. Override the defaults with `REEL_DEPLOY_HOST`, `REEL_DEPLOY_DIR`, or `REEL_HEALTH_URL` when needed.
+The Pi keeps serving the current release while the new build transfers into `run/deploy.*`. After validation, it stops Reel Universe, saves the previous release in that directory, and starts the new one. The Pi restores the previous release if activation or its local health check fails. Check `activation.log` in the deployment directory if the Mac disconnects during activation.
+
+The deployment preserves the Pi's `config/`, `run/`, `node_modules/`, and packaged webOS apps. Install any changed runtime dependencies on the Pi before deploying. Override the defaults with `REEL_DEPLOY_HOST`, `REEL_DEPLOY_DIR`, or `REEL_HEALTH_URL` when needed.
 
 Before the first Reel Library deploy on an existing Pi, install its server dependency from the deployed project directory with `npm install --no-save --ignore-scripts ws@8.23.4`. Then run the normal deployment from the Mac.
 
