@@ -12,6 +12,8 @@ const PLEX_CLIENT_ID = 'reel-universe'
 const PLEX_SERVER_ADDRESS = '192.168.0.25'
 const PLEX_COLD_READY_DELAY_MS = 10_000
 const PLEX_CLIENT_READY_ATTEMPTS = 15
+const PLEX_CLIENT_POLL_INTERVAL_MS = 1_000
+const PLEX_REQUEST_TIMEOUT_MS = 8_000
 const MAX_POSTER_BYTES = 1024 * 1024
 
 let requestSequence = Math.floor(Date.now() / 1000) % 2_000_000_000
@@ -285,6 +287,7 @@ export async function plexRequest(pathname, {
   query = {},
   token,
   targetClient,
+  timeoutMs = PLEX_REQUEST_TIMEOUT_MS,
   fetchImpl = fetch,
 } = {}) {
   const url = new URL(pathname, PLEX_BASE_URL)
@@ -306,7 +309,7 @@ export async function plexRequest(pathname, {
   const response = await fetchImpl(url, {
     method,
     headers,
-    signal: AbortSignal.timeout(8_000),
+    signal: AbortSignal.timeout(timeoutMs),
   })
 
   const text = await response.text()
@@ -318,13 +321,23 @@ export async function plexRequest(pathname, {
   return payload
 }
 
-async function waitForTargetPlexClient({ targetClient, token, requestPlex, wait }) {
+async function waitForTargetPlexClient({ targetClient, token, requestPlex, wait, now }) {
+  const deadline = now() + PLEX_CLIENT_READY_ATTEMPTS * PLEX_CLIENT_POLL_INTERVAL_MS
   for (let attempt = 1; attempt <= PLEX_CLIENT_READY_ATTEMPTS; attempt += 1) {
-    const clients = await requestPlex('/clients', { token })
-    const servers = clients?.MediaContainer?.Server
-    const available = Array.isArray(servers) ? servers : servers ? [servers] : []
-    if (available.some((client) => client.machineIdentifier === targetClient)) return
-    if (attempt < PLEX_CLIENT_READY_ATTEMPTS) await wait(1_000)
+    const remainingMs = Math.ceil(deadline - now())
+    if (remainingMs <= 0) break
+
+    try {
+      const clients = await requestPlex('/clients', { token, timeoutMs: Math.min(PLEX_REQUEST_TIMEOUT_MS, remainingMs) })
+      const servers = clients?.MediaContainer?.Server
+      const available = Array.isArray(servers) ? servers : servers ? [servers] : []
+      if (available.some((client) => client.machineIdentifier === targetClient)) return
+    } catch (error) {
+      if (error?.name !== 'TimeoutError') throw error
+    }
+
+    if (attempt === PLEX_CLIENT_READY_ATTEMPTS || deadline - now() <= PLEX_CLIENT_POLL_INTERVAL_MS) break
+    await wait(PLEX_CLIENT_POLL_INTERVAL_MS)
   }
   throw playbackError('Plex on the LG TV did not become ready after launch.', 504)
 }
@@ -347,6 +360,7 @@ async function runPlayback({ ratingKey, mediaIndex, offset = 0 }, tv, {
   requestPlex = plexRequest,
   readToken = readPlexToken,
   wait = delay,
+  now = () => performance.now(),
 } = {}) {
   const token = String(await readToken()).trim()
   if (!token) throw playbackError('The Plex token file is empty.')
@@ -354,7 +368,7 @@ async function runPlayback({ ratingKey, mediaIndex, offset = 0 }, tv, {
 
   const launch = await launchPlex(tv)
   if (launch.coldStart) await wait(PLEX_COLD_READY_DELAY_MS)
-  await waitForTargetPlexClient({ targetClient: tv.plexClientId, token, requestPlex, wait })
+  await waitForTargetPlexClient({ targetClient: tv.plexClientId, token, requestPlex, wait, now })
 
   const key = `/library/metadata/${ratingKey}`
   const queue = await requestPlex('/playQueues', {

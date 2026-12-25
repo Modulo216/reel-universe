@@ -78,6 +78,66 @@ test('keeps the ten-second cold-launch delay', async () => {
   assert.deepEqual(waits, [10_000, 1_000])
 })
 
+test('retries a timed-out client lookup and starts playback when the target appears', async () => {
+  const calls = []
+  const waits = []
+  let checks = 0
+  const result = await playInPlex({ ratingKey: '901', mediaIndex: 0 }, c4, {
+    launchPlex: async () => ({ coldStart: false }),
+    readToken: async () => 'server-token',
+    wait: async (milliseconds) => { waits.push(milliseconds) },
+    requestPlex: async (pathname, options) => {
+      calls.push(pathname)
+      if (pathname === '/identity') return { MediaContainer: { machineIdentifier: 'test-server' } }
+      if (pathname === '/clients') {
+        if (++checks === 1) throw new DOMException('Client lookup timed out', 'TimeoutError')
+        return { MediaContainer: { Server: { machineIdentifier: c4.plexClientId } } }
+      }
+      if (pathname === '/playQueues') return { MediaContainer: { playQueueID: 91 } }
+      assert.equal(options.targetClient, c4.plexClientId)
+    },
+  })
+
+  assert.deepEqual(result, { ok: true })
+  assert.deepEqual(waits, [1_000])
+  assert.deepEqual(calls, ['/identity', '/clients', '/clients', '/playQueues', '/player/playback/playMedia'])
+})
+
+test('keeps repeated client timeouts inside the readiness deadline', async () => {
+  let elapsed = 0
+  const timeouts = []
+  await assert.rejects(playInPlex({ ratingKey: '901', mediaIndex: 0 }, c4, {
+    launchPlex: async () => ({ coldStart: false }),
+    readToken: async () => 'server-token',
+    now: () => elapsed,
+    wait: async (milliseconds) => { elapsed += milliseconds },
+    requestPlex: async (pathname, { timeoutMs }) => {
+      if (pathname === '/identity') return { MediaContainer: { machineIdentifier: 'test-server' } }
+      assert.equal(pathname, '/clients')
+      timeouts.push(timeoutMs)
+      elapsed += timeoutMs
+      throw new DOMException('Client lookup timed out', 'TimeoutError')
+    },
+  }), { statusCode: 504, message: /did not become ready/ })
+
+  assert.deepEqual(timeouts, [8_000, 6_000])
+  assert.equal(elapsed, 15_000)
+})
+
+test('fails immediately when the client lookup returns an error other than a timeout', async () => {
+  const error = new Error('Plex /clients returned HTTP 401.')
+  await assert.rejects(playInPlex({ ratingKey: '901', mediaIndex: 0 }, c4, {
+    launchPlex: async () => ({ coldStart: false }),
+    readToken: async () => 'server-token',
+    wait: () => assert.fail('Unexpected readiness retry'),
+    requestPlex: async (pathname) => {
+      if (pathname === '/identity') return { MediaContainer: { machineIdentifier: 'test-server' } }
+      assert.equal(pathname, '/clients')
+      throw error
+    },
+  }), error)
+})
+
 test('locks starting playback per TV and releases the lock after failure', async () => {
   let failC4
   const c4Launch = new Promise((_, reject) => { failC4 = reject })
