@@ -100,8 +100,10 @@ export function analyzeAvFit(item) {
     audio = 'Dolby Atmos · Codec unknown'
   }
 
-  if (has(title, /\b(?:DTS[ ._-]?(?:HD|X)|DTSHD)\b/)) {
+  const hasDtsHd = has(title, /(?:^|[^A-Z0-9])DTS[ ._-]*HD(?:MA|HRA)?(?![A-Z])/)
+  if (hasDtsHd || has(title, /\bDTS[ ._-]?X\b/)) {
     score -= 12
+    blocked ||= hasDtsHd
   } else if (has(title, /\bDTS\b/)) {
     score += 2
     if (!audio) audio = 'DTS'

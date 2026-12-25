@@ -32,6 +32,24 @@ test('does not certify TrueHD releases that require native Plex audio transcodin
   assert.ok(result.signals.includes('TrueHD Atmos · Transcode'))
 })
 
+test('keeps DTS-HD releases in search results without awarding Reel Certified', () => {
+  const title = 'Movie 2020 2160p BluRay DV HEVC DDP5.1'
+  const playable = release('playable', title, '7 GB')
+
+  for (const tag of ['DTS-HD MA', 'DTS HD HRA', 'DTS.HD', 'DTSHD', 'DTSHDMA', 'DTSHDMA7.1', '_DTS_HD_MA_']) {
+    const dtsHd = release('dts-hd', `${title} ${tag}`, '8 GB')
+    const ranked = rankAvFitResults([dtsHd, playable], 'Movie 2020')
+
+    assert.equal(analyzeAvFit(dtsHd).eligible, false, tag)
+    assert.deepEqual(ranked.map(({ id, avFit }) => [id, avFit?.rank]), [
+      ['playable', 1],
+      ['dts-hd', undefined],
+    ], tag)
+  }
+
+  assert.equal(analyzeAvFit(release('dts', `${title} DTS`, '7 GB')).eligible, true)
+})
+
 test('does not mistake HDR10+ for the C4-supported HDR10 format', () => {
   const result = analyzeAvFit(release('hdr10plus', 'Movie 2160p WEB-DL HDR10+ HEVC EAC3', '8 GB'))
   assert.ok(!result.signals.includes('HDR10'))

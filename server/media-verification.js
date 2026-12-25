@@ -16,13 +16,13 @@ const VIDEO_CODECS = new Map([
 ])
 
 const AUDIO_CODECS = new Map([
-  ['truehd', { label: 'TrueHD', priority: 100 }],
-  ['eac3', { label: 'E-AC-3', priority: 90 }],
-  ['ac3', { label: 'Dolby Digital', priority: 80 }],
-  ['pcm_s24le', { label: 'PCM', priority: 75 }],
-  ['pcm_s16le', { label: 'PCM', priority: 74 }],
-  ['dts', { label: 'DTS', priority: 60 }],
-  ['aac', { label: 'AAC', priority: 50 }],
+  ['truehd', 'TrueHD'],
+  ['eac3', 'E-AC-3'],
+  ['ac3', 'Dolby Digital'],
+  ['pcm_s24le', 'PCM'],
+  ['pcm_s16le', 'PCM'],
+  ['dts', 'DTS'],
+  ['aac', 'AAC'],
 ])
 
 const cache = new Map()
@@ -92,10 +92,7 @@ export function analyzeProbe(probe, { fileSizeBytes = null } = {}) {
   const streams = Array.isArray(probe?.streams) ? probe.streams : []
   const video = streams.find((stream) => stream.codec_type === 'video' && !stream.disposition?.attached_pic)
   const audioStreams = streams.filter((stream) => stream.codec_type === 'audio')
-  const compatibleAudio = audioStreams
-    .filter((stream) => AUDIO_CODECS.has(stream.codec_name))
-    .sort((left, right) => AUDIO_CODECS.get(right.codec_name).priority - AUDIO_CODECS.get(left.codec_name).priority)
-  const audio = compatibleAudio[0] || audioStreams[0]
+  const audio = audioStreams.find((stream) => Number(stream.disposition?.default) === 1) ?? audioStreams[0]
   const warnings = []
 
   const videoCodec = VIDEO_CODECS.get(video?.codec_name)
@@ -105,9 +102,9 @@ export function analyzeProbe(probe, { fileSizeBytes = null } = {}) {
     warnings.push('Resolution exceeds the 4K display profile.')
   }
 
-  const audioDefinition = AUDIO_CODECS.get(audio?.codec_name)
+  const audioCodec = AUDIO_CODECS.get(audio?.codec_name)
   if (!audio) warnings.push('No audio stream was detected.')
-  else if (!audioDefinition) warnings.push(`Audio codec ${audio.codec_name || 'unknown'} may require transcoding.`)
+  else if (!audioCodec) warnings.push(`Audio codec ${audio.codec_name || 'unknown'} may require transcoding.`)
   if (audio?.codec_name === 'truehd') {
     warnings.push('TrueHD requires audio transcoding in the LG C4 native Plex app.')
   }
@@ -120,7 +117,7 @@ export function analyzeProbe(probe, { fileSizeBytes = null } = {}) {
   const hdr = hdrLabel(video)
   const audioChannels = channelLabel(audio)
   const atmos = /ATMOS/i.test(audioMetadataText(audio))
-  const audioLabel = audioDefinition?.label || String(audio?.codec_name || '').toUpperCase()
+  const audioLabel = audioCodec || String(audio?.codec_name || '').toUpperCase()
   const qualityChecks = {
     resolution: Boolean(video && (Number(video.width) >= 1920 || Number(video.height) >= 1080)),
     efficientVideo: ['hevc', 'av1'].includes(video?.codec_name),

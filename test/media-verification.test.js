@@ -23,6 +23,35 @@ test('verifies a 4K HEVC HDR10 and E-AC-3 media file', () => {
   assert.equal(result.durationSeconds, 7200.5)
 })
 
+test('uses the default audio track for verification and playback warnings', () => {
+  const video = { codec_type: 'video', codec_name: 'hevc', width: 1920, height: 1080, pix_fmt: 'yuv420p10le' }
+  const eac3 = { codec_type: 'audio', codec_name: 'eac3', channels: 6 }
+  const flac = { codec_type: 'audio', codec_name: 'flac', channels: 6 }
+  const truehd = { codec_type: 'audio', codec_name: 'truehd', channels: 8 }
+  const fileSizeBytes = 5 * 1024 ** 3
+
+  const unsupported = analyzeProbe({ streams: [video, eac3, { ...flac, disposition: { default: 1 } }] }, { fileSizeBytes })
+  assert.equal(unsupported.state, 'review')
+  assert.equal(unsupported.audio.codec, 'FLAC')
+  assert.match(unsupported.warnings[0], /Audio codec flac/)
+
+  const verified = analyzeProbe({ streams: [video, truehd, { ...eac3, disposition: { default: 1 } }] }, { fileSizeBytes })
+  assert.equal(verified.state, 'verified')
+  assert.equal(verified.audio.codec, 'E-AC-3')
+  assert.deepEqual(verified.warnings, [])
+})
+
+test('uses the first audio track when no track is flagged as default', () => {
+  const result = analyzeProbe({ streams: [
+    { codec_type: 'video', codec_name: 'hevc', width: 1920, height: 1080, pix_fmt: 'yuv420p10le' },
+    { codec_type: 'audio', codec_name: 'aac', channels: 2, disposition: { default: 0 } },
+    { codec_type: 'audio', codec_name: 'eac3', channels: 6 },
+  ] }, { fileSizeBytes: 5 * 1024 ** 3 })
+
+  assert.equal(result.state, 'compatible')
+  assert.equal(result.audio.codec, 'AAC')
+})
+
 test('flags TrueHD Atmos for native Plex audio transcoding', () => {
   const result = analyzeProbe({
     streams: [
