@@ -62,7 +62,7 @@ npm run setup
 
 Setup creates `config/reel.env` only when it is missing. On a fresh install it records the mounted drive's UUID and detects the Pi's LAN address if there is only one candidate. If the drive was unmounted on the first run, set `REEL_STORAGE_UUID` after mounting it. Use `findmnt -n -M /storage -o UUID` with your configured mount point. If the address is unclear, set `REEL_PUBLIC_HOST` or `REEL_PUBLIC_URL` to an address your Mac and TV can reach.
 
-Run `./scripts/install-feed-url.sh` and paste your IPTorrents **Recommended Torrents download RSS URL** at the prompt. Save your Plex token on its own line in `config/plex-token` with file mode `600`, or use the path you set in `PLEX_TOKEN_FILE`. Plex's token guide links to app authentication for ongoing use. Existing installs keep their legacy Plex token path and storage UUID. [Plex authentication token guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)
+Run `./scripts/install-feed-url.sh` and paste your IPTorrents **Recommended Torrents download RSS URL** at the prompt. Save your Plex token on its own line in `config/plex-token` with file mode `600`, or use the path you set in `PLEX_TOKEN_FILE`. Plex's token guide links to app authentication for ongoing use. Setup preserves existing token paths and storage UUIDs. [Plex authentication token guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)
 
 Rerun `npm run setup` and resolve any remaining `CHECK` messages. Setup uses the saved Plex token to check library access. The TMDB token is optional for Radar poster art. Rerunning preserves existing config and credentials. `npm run setup -- --check` validates the settings without creating the env file.
 
@@ -76,6 +76,25 @@ Open the printed app URL on your Mac or another device on the same LAN and confi
 For TV use, install the [webOS launcher](#webos-launcher), then [enable Play in Plex](#enable-play-in-plex-on-the-lg-tv).
 
 Use `config/reel.env` for host, port, service URLs, storage paths, and Reel Cleared thresholds. Shell variables override matching entries. The completed download directory is shared by Radar and Relay. Setup verifies that Relay can create a hard link between the configured folders using temporary files. Relay itself handles promotion from inside the app.
+
+## Back up and restore the Pi
+
+Keep an encrypted copy off the Pi and off the media drive. Preserve ownership and file modes, including mode `600` for credential and pairing files. Stop Plex and Transmission while copying their state for a consistent backup.
+
+| Path on this Pi | What it preserves |
+| --- | --- |
+| `/storage/apps/reel-universe/config/` | All private Reel Universe settings, including `reel.env`, `iptorrents-feed-url`, `tmdb-read-token`, `plex-token`, `playback-tvs.json`, and both LG playback pairing keys (`playback-c4.key` and `playback-gx.key`). |
+| `/home/shadey216/.config/transmission-daemon/` | The active Transmission settings (`settings.json`), torrent metadata (`torrents/`), and resume data (`resume/`). [Transmission configuration files](https://github.com/transmission/transmission/blob/main/docs/Configuration-Files.md) |
+| `/var/lib/plexmediaserver/Library/Application Support/Plex Media Server/` | Plex server settings, library database, metadata, and watch state. [Plex backup guide](https://support.plex.tv/articles/201539237-backing-up-plex-media-server-data/) |
+| `/storage/movies/` and `/storage/torrents/` | Movies and download data for recovery from a media drive failure. Copy both in the same operation with a tool that preserves hard links, such as `rsync -aH`. |
+
+### Restore on a replacement Pi
+
+1. Use [Pi setup](#pi-setup) for the prerequisite software. Mount the media drive at `/storage` and restore the media and download data if needed.
+2. With Plex and Transmission stopped, restore their data directories. Then start both services. Run Transmission with `/home/shadey216/.config/transmission-daemon/` as its configuration directory so it picks up the saved settings and seeding state. Preserve the Plex Movies library's original paths.
+3. Put the Reel Universe checkout at `/storage/apps/reel-universe/` and restore its `config/` directory before running setup. The Plex token belongs at `/storage/apps/reel-universe/config/plex-token`, with `PLEX_TOKEN_FILE=config/plex-token` in `config/reel.env`. If an older backup has the token under `~/.config/reel-relay/plex-token`, restore it into `config/` with mode `600`. If the drive changed, update `REEL_STORAGE_UUID`. If the Pi's address changed, update `REEL_PUBLIC_HOST` or `REEL_PUBLIC_URL`.
+4. From the project directory, run `npm ci`, `npm run setup -- --check`, `npm run build`, and `./scripts/start.sh`. Confirm Radar can load the feed, Relay sees the existing torrents, and Play in Plex works on each TV.
+5. If the app URL changed, follow [webOS launcher](#webos-launcher) to rebuild the `.ipk` and reinstall it on the TVs. The Mac's LG CLI device registration stays on the Mac.
 
 ## Deploy from the Mac
 
