@@ -1,6 +1,8 @@
+<img src="webos/play-orbit-large.png" alt="Reel Universe Play Orbit icon" width="104" height="104">
+
 # Reel Universe
 
-Reel Universe is a browser app for your local network. Use it to discover releases, manage downloads, and open movies in Plex. It runs on a Raspberry Pi or another Linux host.
+A self-hosted media dashboard for discovering releases, managing Transmission downloads, and opening movies in Plex. It runs on Raspberry Pi and other Linux hosts, with an optional LG webOS launcher.
 
 ## Views
 
@@ -33,6 +35,7 @@ The standalone Reel Radar V1 MVP remains available at Git tag `v1.0.0`.
 - `server/relay.js` — Transmission, Plex, and hard-link promotion integration
 - `server/index.js` — unified API, static server, and LAN access controls
 - `scripts/` — native background start/stop and secret installation helpers
+- `certs/` contains the bundled LG webOS certificate.
 - `config/` contains local settings and credentials. Git ignores its contents.
 - `run/` contains the PID, logs, and staged deployment history. Git ignores it.
 

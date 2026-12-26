@@ -79,7 +79,7 @@ Add each TV to `config/playback-tvs.json` on the server. Use a unique ID, the MA
 
 Test **Play in Plex** from Reel Library with a promoted movie that Plex has indexed and Transmission is still seeding. Accept LG's connection prompt on the first launch. Reel Universe stores the playback pairing as `config/playback-<id>.key` on the server.
 
-The server checks the certificate presented by the TV when it opens LG's webOS control connection. `server/lg-tv-ssap.pem` supplies the expected certificate. Set `LG_SSAP_CERT_FILE` to use a different verified certificate if needed.
+The server checks the certificate presented by the TV when it opens LG's webOS control connection. The bundled certificate is at `certs/lg-tv-ssap.pem`. To use a different verified certificate, store it at `config/lg-tv-ssap.pem` and set `LG_SSAP_CERT_FILE=config/lg-tv-ssap.pem` in `config/reel.env`. If your configuration explicitly points to the previous bundled location, update it to `certs/lg-tv-ssap.pem` or remove the override to use the new default.
 
 ## After a server restore or address change
 

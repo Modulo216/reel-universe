@@ -87,7 +87,7 @@ export function readConfig({ projectDir = PROJECT_ROOT, env = process.env } = {}
     feedConfigPath: settingPath(values.FEED_CONFIG_PATH, 'config/iptorrents-feed-url'),
     plexTokenFile: settingPath(values.PLEX_TOKEN_FILE, useLegacyPlexToken ? legacyPlexTokenFile : DEFAULT_PLEX_TOKEN_FILE),
     tmdbTokenFile: settingPath(values.TMDB_TOKEN_FILE, 'config/tmdb-read-token'),
-    ssapCertFile: settingPath(values.LG_SSAP_CERT_FILE, 'server/lg-tv-ssap.pem'),
+    ssapCertFile: settingPath(values.LG_SSAP_CERT_FILE, 'certs/lg-tv-ssap.pem'),
     ffprobeBinary: values.FFPROBE_BINARY || '/usr/bin/ffprobe',
     clearSeedDays: threshold('REEL_CLEAR_SEED_DAYS', 'reel-clear-seed-days', 14),
     clearRatio: threshold('REEL_CLEAR_RATIO', 'reel-clear-ratio', 1),
