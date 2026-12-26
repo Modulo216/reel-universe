@@ -1,12 +1,13 @@
 {
   "name": "reel-universe",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "setup": "node scripts/setup.js",
+    "setup:tv": "node scripts/setup-tv.js",
     "package:webos": "node scripts/setup.js --webos-package",
     "start": "node server/index.js",
     "test": "node --test",

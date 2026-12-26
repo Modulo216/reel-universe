@@ -56,7 +56,20 @@ Extend the TV's Developer Mode session before it expires. LG removes sideloaded 
 
 The server needs `ip` from `iproute2` for TV playback discovery. Keep the server and TVs on the same IPv4 LAN so the server can look up the requesting TV by MAC address. DHCP can assign a new IP without changing playback configuration. Update the MAC address if a TV switches between Wi-Fi and Ethernet.
 
-Install the native Plex app on each TV, sign in, and open it so it connects to your Plex server. The following command lists the Plex client names and IDs using your saved token. Run it from the Reel Universe directory on the server.
+Install the native Plex app on the TV, sign in, and leave Plex open. Run this from the Reel Universe directory in a terminal on the server.
+
+```bash
+npm run setup:tv
+```
+
+Setup shows each TV's Plex-reported name and LAN address, then suggests a unique ID from that name. For example, `Living Room TV` becomes `living-room-tv`. Press Enter to accept the suggestion, type your own ID, or enter `-` to skip the TV. The ID appears in the playback picker. Setup saves the MAC address and the Plex client's `machineIdentifier` in `config/playback-tvs.json`.
+
+If a TV is missing, open Plex on that TV and run setup again. Existing registrations and pairing keys are preserved.
+
+<details>
+<summary>Enroll a TV manually</summary>
+
+Run this command from the Reel Universe directory on the server while the native Plex app is open on the TV.
 
 ```bash
 node --input-type=module <<'JS'
@@ -69,13 +82,15 @@ for (const client of [MediaContainer?.Server ?? []].flat()) {
 JS
 ```
 
-Add each TV to `config/playback-tvs.json` on the server. Use a unique ID, the MAC address of the TV's active network interface, and the native Plex client's `machineIdentifier` from the command above. Set an optional `label` to name that TV in the playback picker. The picker uses the ID when a label is omitted.
+Add the TV to `config/playback-tvs.json` on the server. Use a unique ID, the MAC address of the TV's active network interface, and the native Plex client's `machineIdentifier` from the command above.
 
 ```json
 [
-  { "id": "living-room", "label": "Living Room", "mac": "00:11:22:33:44:55", "plexClientId": "living-room-plex-id" }
+  { "id": "living-room", "mac": "00:11:22:33:44:55", "plexClientId": "living-room-plex-id" }
 ]
 ```
+
+</details>
 
 Test **Play in Plex** from Reel Library with a promoted movie that Plex has indexed and Transmission is still seeding. Accept LG's connection prompt on the first launch. Reel Universe stores the playback pairing as `config/playback-<id>.key` on the server.
 

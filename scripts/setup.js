@@ -96,7 +96,7 @@ async function runChecks(settings) {
     mounted ? checkHardLinks(settings.downloadDir, settings.movieDir)
       .then(() => ['Relay hard links', true], () => ['Relay hard links', false, 'Check that both configured folders are writable and share a filesystem.'])
       : Promise.resolve(['Relay hard links', null, 'Check the storage mount first.']),
-    checkFeed(settings.feedConfigPath).then((valid) => ['IPTorrents feed', valid, valid ? undefined : 'Check the Recommended download RSS URL and file mode 600, or run scripts/install-feed-url.sh.']),
+    checkFeed(settings.feedConfigPath).then((valid) => ['IPTorrents feed', valid, valid ? undefined : `Check that ${settings.feedConfigPath} contains the Recommended Torrents download RSS URL and has file mode 600.`]),
     transmissionResponds(settings.transmissionRpcUrl).then((valid) => ['Transmission RPC', valid, valid ? undefined : 'Check TRANSMISSION_RPC_URL and the Transmission service.']),
     checkPlexLibrary(settings),
     privateFile(settings.tmdbTokenFile).then((valid) => ['TMDB token', valid || null, valid ? undefined : 'Optional for Radar artwork. Store it in a private file with mode 600.']),

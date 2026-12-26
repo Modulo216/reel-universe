@@ -1,11 +1,37 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { playbackPairingFile, resolvePlaybackDestination } from '../server/playback-devices.js'
+import { discoverPlaybackTvs, playbackPairingFile, resolvePlaybackDestination } from '../server/playback-devices.js'
 
 const devices = [
   { id: 'living-room', label: 'Living Room', mac: '44:11:00:00:00:01', plexClientId: 'plex-living-room' },
   { id: 'den', mac: 'AC:11:00:00:00:02', plexClientId: 'plex-den' },
 ]
+
+test('enrollment joins discovered LG TVs to Plex and skips ambiguous matches', async () => {
+  const clients = [
+    { host: '192.0.2.1', name: 'Living room', machineIdentifier: 'Plex-LG-1' },
+    { address: '192.0.2.1', product: 'Plex Web', machineIdentifier: 'browser-1' },
+    { address: '192.0.2.2', machineIdentifier: 'ambiguous-a' },
+    { address: '192.0.2.2', machineIdentifier: 'ambiguous-b' },
+    { address: '192.0.2.3', machineIdentifier: 'shared-identifier' },
+    { address: '192.0.2.4', machineIdentifier: 'shared-identifier' },
+    { address: '192.0.2.5', machineIdentifier: 'not-an-lg' },
+  ]
+  const neighbors = [
+    { dst: '192.0.2.3', lladdr: '02:00:00:00:00:03', state: ['STALE'] },
+    { dst: '192.0.2.4', lladdr: '02:00:00:00:00:04', state: ['REACHABLE'] },
+  ]
+  const refreshed = []
+  assert.deepEqual(await discoverPlaybackTvs(clients, {
+    discoverAddresses: async () => new Set(['192.0.2.1', '192.0.2.2', '192.0.2.3', '192.0.2.4']),
+    loadNeighbors: async () => neighbors.slice(),
+    refreshAddress: async (address) => {
+      refreshed.push(address)
+      neighbors.push({ dst: address, lladdr: 'AC:11:00:00:00:01', state: ['REACHABLE'] })
+    },
+  }), [{ name: 'Living room', address: '192.0.2.1', mac: 'ac:11:00:00:00:01', plexClientId: 'Plex-LG-1' }])
+  assert.deepEqual(refreshed, ['192.0.2.1'])
+})
 
 test('follows the matching TV across DHCP changes without keeping its old address', async () => {
   const lease = new Map([['192.0.2.201', devices[1].mac.toLowerCase()]])
@@ -39,7 +65,7 @@ test('offers the configured TV choices when the browser cannot be identified as 
       loadDevices: async () => devices,
       loadNeighbors: async () => neighbors,
       discoverAddresses: () => assert.fail('Listing choices does not use discovery'),
-    }), { tvs: [{ id: 'living-room', label: 'Living Room' }, { id: 'den', label: 'den' }] })
+    }), { tvs: [{ id: 'living-room', label: 'living-room' }, { id: 'den', label: 'den' }] })
   }
 })
 

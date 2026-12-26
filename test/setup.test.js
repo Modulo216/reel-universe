@@ -7,12 +7,70 @@ import path from 'node:path'
 import test from 'node:test'
 import { CONFIG_FILE, readConfig } from '../server/config.js'
 import { checkHardLinks, checkPlexLibrary, createSetupConfig } from '../scripts/setup.js'
+import { registerPlaybackTvs } from '../scripts/setup-tv.js'
 
 async function workspace(t) {
   const directory = await mkdtemp(path.join(await realpath(tmpdir()), 'reel-setup-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   return directory
 }
+
+test('TV setup asks only for a unique ID and preserves existing settings and pairing keys', async (t) => {
+  const directory = await workspace(t)
+  const file = path.join(directory, 'playback-tvs.json')
+  const key = path.join(directory, 'playback-living-room.key')
+  const existing = { id: 'living-room', mac: '02:00:00:00:00:01', plexClientId: 'plex-living-room' }
+  const concurrent = { id: 'office', mac: '02:00:00:00:00:03', plexClientId: 'plex-office' }
+  await writeFile(file, JSON.stringify([existing]), { mode: 0o600 })
+  await writeFile(key, 'fixture-pairing', { mode: 0o600 })
+  const answers = ['../invalid', 'living-room', 'Guest-Room']
+  const tvs = [
+    { ...existing, address: '192.0.2.1' },
+    { address: '192.0.2.2', mac: '02:00:00:00:00:02', plexClientId: 'plex-guest-room' },
+  ]
+  assert.equal(await registerPlaybackTvs(tvs, {
+    file,
+    log: () => {},
+    ask: async (prompt) => {
+      assert.match(prompt, /^TV ID/)
+      assert.ok(answers.length)
+      if (answers.length === 1) await writeFile(file, JSON.stringify([existing, concurrent]))
+      return answers.shift()
+    },
+  }), 1)
+  const added = { id: 'guest-room', mac: '02:00:00:00:00:02', plexClientId: 'plex-guest-room' }
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [existing, concurrent, added])
+  assert.equal((await stat(file)).mode & 0o777, 0o600)
+  assert.equal(await readFile(key, 'utf8'), 'fixture-pairing')
+  assert.equal(await registerPlaybackTvs(tvs, {
+    file, log: () => {}, ask: () => assert.fail('Rerunning setup must skip registered TVs.'),
+  }), 0)
+})
+
+test('TV setup suggests available IDs and lets Enter accept or a dash skip', async (t) => {
+  const directory = await workspace(t)
+  const file = path.join(directory, 'playback-tvs.json')
+  const existing = { id: 'living-room-tv', mac: '02:00:00:00:00:01', plexClientId: 'plex-1' }
+  await writeFile(file, JSON.stringify([existing]), { mode: 0o600 })
+  const tvs = [
+    { name: 'Líving Room TV', address: '192.0.2.2', mac: '02:00:00:00:00:02', plexClientId: 'plex-2' },
+    { name: 'Living Room TV', address: '192.0.2.3', mac: '02:00:00:00:00:03', plexClientId: 'plex-3' },
+    { name: '!!!', address: '192.0.2.4', mac: '02:00:00:00:00:04', plexClientId: 'plex-4' },
+  ]
+  const answers = [['living-room-tv-2', ''], ['living-room-tv-3', ''], ['lg-tv', '-']]
+  assert.equal(await registerPlaybackTvs(tvs, {
+    file, log: () => {}, ask: async (prompt) => {
+      const [expected, answer] = answers.shift()
+      assert.ok(prompt.includes(`[${expected}]`), prompt)
+      return answer
+    },
+  }), 2)
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [
+    existing,
+    { id: 'living-room-tv-2', mac: tvs[0].mac, plexClientId: tvs[0].plexClientId },
+    { id: 'living-room-tv-3', mac: tvs[1].mac, plexClientId: tvs[1].plexClientId },
+  ])
+})
 
 test('fresh setup records the mounted drive and honors one port for local health and the launcher', async (t) => {
   const projectDir = await workspace(t)

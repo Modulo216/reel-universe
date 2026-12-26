@@ -34,7 +34,7 @@ The standalone Reel Radar V1 MVP remains available at Git tag `v1.0.0`.
 - `server/radar-transmission.js` — private torrent download and Transmission handoff
 - `server/relay.js` — Transmission, Plex, and hard-link promotion integration
 - `server/index.js` — unified API, static server, and LAN access controls
-- `scripts/` — native background start/stop and secret installation helpers
+- `scripts/` — server setup, start/stop, and deployment scripts
 - `certs/` contains the bundled LG webOS certificate.
 - `config/` contains local settings and credentials. Git ignores its contents.
 - `run/` contains the PID, logs, and staged deployment history. Git ignores it.
@@ -56,9 +56,17 @@ npm run setup
 
 Setup creates `config/reel.env` only when it is missing. It can show `CHECK` on the first run while you are still adding credentials. On a fresh install it records the mounted drive's UUID and detects the host's LAN address if there is only one candidate. If the drive was unmounted on the first run, set `REEL_STORAGE_UUID` after mounting it. Use `findmnt -n -M /storage -o UUID` with your configured mount point. If the address is unclear, set `REEL_PUBLIC_HOST` or `REEL_PUBLIC_URL` to an address your browser can reach.
 
-Run `./scripts/install-feed-url.sh` and paste your IPTorrents **Recommended Torrents download RSS URL** at the prompt. Save your Plex token on its own line in `config/plex-token` with file mode `600`, or use the path you set in `PLEX_TOKEN_FILE`. Plex's token guide links to app authentication for ongoing use. Setup preserves existing token paths and storage UUIDs. [Plex authentication token guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)
+Create these credential files manually in `config/` on the server. Save a single line per file and set each file's mode to `600`.
 
-Rerun `npm run setup` and resolve any remaining `CHECK` messages. Setup uses the saved Plex token to verify that a library includes the configured movie folder. The TMDB token is optional for Radar poster art. Rerunning preserves existing config and credentials. `npm run setup -- --check` validates the settings without creating the env file.
+| File | Value |
+| --- | --- |
+| `config/iptorrents-feed-url` | Required. The full IPTorrents **Recommended Torrents download RSS URL**. |
+| `config/plex-token` | Required. Your Plex authentication token. [Plex authentication token guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/) |
+| `config/tmdb-read-token` | Optional. Your TMDB **API Read Access Token** for [Radar poster artwork](#radar-poster-artwork). |
+
+To use different paths, set `FEED_CONFIG_PATH`, `PLEX_TOKEN_FILE`, or `TMDB_TOKEN_FILE` in `config/reel.env`.
+
+Rerun `npm run setup` and resolve any remaining `CHECK` messages. Setup checks the feed URL and credential file permissions. It uses the Plex token to verify that a library includes the configured movie folder. Rerunning preserves existing config and credentials. `npm run setup -- --check` validates the settings without creating the env file.
 
 ```bash
 npm run build
@@ -67,9 +75,17 @@ npm run build
 
 Open the printed app URL in a browser on the same LAN and confirm Radar loads the feed and Relay connects to Transmission. Run `./scripts/start.sh` again after a server reboot unless you've configured a boot service. Set `NODE_BINARY` if Node is installed outside `~/.local/bin` and your `PATH`.
 
-Use `config/reel.env` for host, port, service URLs, storage paths, and Reel Cleared thresholds. Shell variables override matching entries. The completed download directory is shared by Radar and Relay. Setup verifies that Relay can create a hard link between the configured folders using temporary files. Relay itself handles promotion from inside the app.
+Use `config/reel.env` for host, port, service URLs, and storage paths. Shell variables override matching entries. The completed download directory is shared by Radar and Relay. Setup verifies that Relay can create a hard link between the configured folders using temporary files. Relay itself handles promotion from inside the app.
+
+Reel Cleared defaults to fully promoted torrents that have seeded for 14 days or reached ratio 1.0. Use `REEL_CLEAR_SEED_DAYS` and `REEL_CLEAR_RATIO` in `config/reel.env` to override the thresholds. Existing `config/reel-clear-seed-days` and `config/reel-clear-ratio` files remain effective for thresholds that are unset.
 
 For optional LG TV setup, see the [webOS guide](docs/webos.md).
+
+## Radar poster artwork
+
+To enable posters, copy your TMDB **API Read Access Token** and save it on its own line in `config/tmdb-read-token` on the server. Set the file mode to `600`. [TMDB account API settings](https://www.themoviedb.org/settings/api)
+
+Radar loads posters as search cards scroll into view. Titles need an identifiable release year, or first-air year for series. Missing or ambiguous matches show a placeholder. Reel Universe serves the artwork, and the TMDB request carries only the cleaned title and year.
 
 ## Back up and restore
 
@@ -91,6 +107,8 @@ Keep an encrypted copy off the server and media drive. Preserve ownership and fi
 
 ## Deploy to the server
 
+**Optional for developers.** Use this workflow when you want to ship local code changes to an existing Reel Universe server. For a fresh checkout, [Server setup](#server-setup) covers everything needed to get the app running.
+
 Complete server setup and start Reel Universe once before using staged deployments. The server needs `rsync`, `flock` from `util-linux`, and SSH key access for the Reel Universe account. Run `npm ci` in the development checkout on a computer with Node.js, Bash, `rsync`, `ssh`, and `curl`. Set `REEL_DEPLOY_HOST` to the SSH user and hostname in that checkout's `config/reel.env` or pass it in the shell as shown below.
 
 ```bash
@@ -100,11 +118,3 @@ REEL_DEPLOY_HOST=media-user@media-host.local npm run deploy
 The server keeps serving the current release while the new build transfers into `run/deploy.*`. After validation, it stops Reel Universe, saves the previous release in that directory, and starts the new one. The server restores the previous release if activation or its local health check fails. Check `activation.log` in the deployment directory if the SSH connection drops during activation.
 
 The deployment preserves the server's `config/`, `run/`, `node_modules/`, and packaged webOS apps. Install any changed runtime dependencies on the server before deploying. `REEL_DEPLOY_DIR` defaults to `/storage/apps/reel-universe`. Set `REEL_HEALTH_URL` if the deploy client needs a different URL for the health check.
-
-Reel Cleared defaults to fully promoted torrents that have seeded for 14 days or reached ratio 1.0. Use `REEL_CLEAR_SEED_DAYS` and `REEL_CLEAR_RATIO` in `config/reel.env` to override the thresholds. Existing `config/reel-clear-seed-days` and `config/reel-clear-ratio` files remain effective for thresholds that are unset.
-
-### Radar poster artwork
-
-Copy the **API Read Access Token** from [TMDB account API settings](https://www.themoviedb.org/settings/api). Save the token on its own line in `config/tmdb-read-token` in the project directory running the server. For a checkout in `/storage/apps/reel-universe`, that's `/storage/apps/reel-universe/config/tmdb-read-token`. Set the file mode to `600`. `TMDB_TOKEN_FILE` can point to a different private token file.
-
-Radar loads posters as search cards scroll into view. Titles need an identifiable release year, or first-air year for series. Missing or ambiguous matches show a placeholder. Reel Universe serves the artwork, and the TMDB request carries only the cleaned title and year.
