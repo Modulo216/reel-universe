@@ -51,7 +51,7 @@ const wash = `url(#${id}-wash)`
         <text x="110" y="119" class="seal-title">{{ certified ? 'CERTIFIED' : 'VERIFIED' }}</text>
 
         <text x="110" y="158" class="seal-premium">{{ certified ? 'AV FIT' : 'PREMIUM AV' }}</text>
-        <text x="110" y="178" class="seal-stars seal-stars-bottom">★  C4 + ARC  ★</text>
+        <text x="110" y="178" class="seal-stars seal-stars-bottom">★  ★  ★</text>
       </g>
     </svg>
   </div>

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { CONFIG_FILE, readConfig } from '../server/config.js'
-import { checkHardLinks, createSetupConfig, plexLibraryAccessible } from '../scripts/setup.js'
+import { checkHardLinks, checkPlexLibrary, createSetupConfig } from '../scripts/setup.js'
 
 async function workspace(t) {
   const directory = await mkdtemp(path.join(await realpath(tmpdir()), 'reel-setup-'))
@@ -17,7 +17,10 @@ async function workspace(t) {
 test('fresh setup records the mounted drive and honors one port for local health and the launcher', async (t) => {
   const projectDir = await workspace(t)
   const storage = path.join(projectDir, 'external drive')
-  const env = { PORT: '8881', REEL_STORAGE_ROOT: storage, TRANSMISSION_RPC_URL: 'http://127.0.0.1:9092/transmission/rpc' }
+  const env = {
+    PORT: '8881', REEL_STORAGE_ROOT: storage, TRANSMISSION_RPC_URL: 'http://127.0.0.1:9092/transmission/rpc',
+    REEL_DEPLOY_HOST: 'deployer@media-pi.local',
+  }
   const created = await createSetupConfig({
     projectDir, env, lanAddress: () => '192.168.1.70',
     findMount: async (root) => {
@@ -35,25 +38,28 @@ test('fresh setup records the mounted drive and honors one port for local health
   assert.equal(settings.healthUrl.href, 'http://127.0.0.1:8881/api/status')
   assert.equal(settings.plexPlaybackUrl.origin, 'http://192.168.1.70:32400')
   assert.equal(settings.transmissionRpcUrl.port, '9092')
+  assert.equal(settings.deployHost, 'deployer@media-pi.local')
   assert.equal(settings.plexTokenFile, path.join(projectDir, 'config/plex-token'))
   assert.equal(readConfig({ projectDir, env: { PORT: '9999' } }).publicUrl.port, '9999')
 })
 
 test('setup preserves an existing installation’s credentials, thresholds and edited settings', async (t) => {
   const projectDir = await workspace(t)
-  const original = readConfig({ projectDir, env: {} })
+  const env = { REEL_STORAGE_UUID: 'existing-drive', REEL_PUBLIC_HOST: 'media-host.local' }
   const legacy = new Map([
     ['config/iptorrents-feed-url', 'fixture-private-feed'],
     ['config/tmdb-read-token', 'fixture-private-token'],
-    ['config/playback-tvs.json', '[{"id":"c4"}]'],
-    ['config/playback-c4.key', 'fixture-private-key'],
+    ['config/plex-token', 'fixture-plex-token'],
+    ['config/playback-tvs.json', '[{"id":"living-room"}]'],
+    ['config/playback-living-room.key', 'fixture-private-key'],
     ['config/reel-clear-seed-days', '21'],
     ['config/reel-clear-ratio', '1.5'],
   ])
   await mkdir(path.join(projectDir, 'config'))
   for (const [file, content] of legacy) await writeFile(path.join(projectDir, file), content, { mode: 0o600 })
+  const original = readConfig({ projectDir, env })
   const noMountProbe = () => assert.fail('An existing installation must preserve its configured drive')
-  assert.equal(await createSetupConfig({ projectDir, env: {}, findMount: noMountProbe }), true)
+  assert.equal(await createSetupConfig({ projectDir, env, findMount: noMountProbe }), true)
   const upgraded = readConfig({ projectDir, env: {} })
   assert.equal(upgraded.storageUuid, original.storageUuid)
   assert.equal(upgraded.publicUrl.origin, original.publicUrl.origin)
@@ -97,20 +103,29 @@ test('the setup hard-link probe removes its temporary files', async (t) => {
   } }), /separate directories/)
 })
 
-test('setup rejects a bad Plex token even when the public identity endpoint responds', async (t) => {
+test('setup requires a valid Plex token and a library for the movie directory', async (t) => {
   const projectDir = await workspace(t)
   const plexTokenFile = path.join(projectDir, 'plex-token')
+  const movieDir = path.join(projectDir, 'movies')
   const server = createServer((request, response) => {
-    const authorized = request.url === '/library/sections' && request.headers['x-plex-token'] === 'valid-fixture-token'
-    response.writeHead(request.url === '/identity' || authorized ? 200 : 401).end()
+    if (request.url === '/identity') return response.writeHead(200).end()
+    if (request.url !== '/library/sections' || request.headers['x-plex-token'] !== 'valid-fixture-token') {
+      return response.writeHead(401).end()
+    }
+    response.end(JSON.stringify({ MediaContainer: { Directory: [{ Location: [{ path: movieDir }] }] } }))
   })
   server.listen(0, '127.0.0.1')
   t.after(() => new Promise((resolve) => server.close(resolve)))
   await once(server, 'listening')
-  const settings = { plexTokenFile, plexApiUrl: `http://127.0.0.1:${server.address().port}` }
+  const settings = { movieDir, plexTokenFile, plexApiUrl: `http://127.0.0.1:${server.address().port}` }
 
   await writeFile(plexTokenFile, 'valid-fixture-token\n', { mode: 0o600 })
-  assert.equal(await plexLibraryAccessible(settings), true)
+  assert.deepEqual(await checkPlexLibrary(settings), ['Plex', true])
+  const mismatched = await checkPlexLibrary({ ...settings, movieDir: path.join(projectDir, 'other-movies') })
+  assert.equal(mismatched[1], false)
+  assert.match(mismatched[2], /using the same path/)
   await writeFile(plexTokenFile, 'invalid-fixture-token\n')
-  assert.equal(await plexLibraryAccessible(settings), false)
+  const unauthorized = await checkPlexLibrary(settings)
+  assert.equal(unauthorized[1], false)
+  assert.match(unauthorized[2], /PLEX_TOKEN_FILE/)
 })

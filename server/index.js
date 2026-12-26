@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import { rankAvFitResults } from './av-fit.js'
 import { buildFeedUrl, parseRssFeed, validateRecommendedFeedUrl } from './feed.js'
-import { config, PROJECT_ROOT, WEBOS_DOWNLOAD_PATH, WEBOS_PACKAGE_FILE } from './config.js'
+import { APP_VERSION, config, PROJECT_ROOT, WEBOS_DOWNLOAD_PATH, WEBOS_PACKAGE_FILE } from './config.js'
 import { createRadarPosterLookup, radarPosterIdentity, readTmdbToken } from './radar-posters.js'
 import { addRadarTorrent } from './radar-transmission.js'
 import { getRadarLibraryMatches, handleRelayApi, startAutoPromotion } from './relay.js'
@@ -244,7 +244,7 @@ async function serveWebOsPackage(request, response) {
     if (error.code === 'ENOENT') return null
     throw error
   })
-  if (!body) return sendJson(response, 404, { error: 'Build the webOS launcher on the Pi with npm run package:webos.' })
+  if (!body) return sendJson(response, 404, { error: 'Build the webOS launcher on the server with npm run package:webos.' })
 
   setSecurityHeaders(response)
   response.writeHead(200, {
@@ -282,7 +282,7 @@ async function handleRequest(request, response) {
 
     if (request.method === 'GET' && url.pathname === '/api/status') {
       await readConfiguredFeedUrl()
-      sendJson(response, 200, { status: 'ok', app: 'Reel Universe', version: '3.0.0', feedConfigured: true })
+      sendJson(response, 200, { status: 'ok', app: 'Reel Universe', version: APP_VERSION, feedConfigured: true })
       return
     }
 
@@ -337,7 +337,7 @@ async function handleRequest(request, response) {
     const statusCode = error.statusCode || 502
     if (statusCode >= 500) console.error(`[${new Date().toISOString()}] ${request.method} ${url.pathname}: ${error.message}`)
     const message = error.code === 'ENOENT'
-      ? 'The private feed configuration is missing on the Pi.'
+      ? 'The private feed configuration is missing on the server.'
       : error.message || 'Reel Universe hit an unexpected error.'
     sendJson(response, statusCode, { error: message })
   }

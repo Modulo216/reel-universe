@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sourced by the Pi's startup, credential installer, and activation scripts.
+# Sourced by the server's startup, credential installer, and activation scripts.
 if [[ -z "${NODE_BINARY:-}" ]]; then
   if [[ -x "$HOME/.local/bin/node" ]]; then
     NODE_BINARY="$HOME/.local/bin/node"

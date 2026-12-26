@@ -107,10 +107,10 @@ export function analyzeProbe(probe, { fileSizeBytes = null } = {}) {
   if (!audio) warnings.push('No audio stream was detected.')
   else if (!audioCodec) warnings.push(`Audio codec ${audio.codec_name || 'unknown'} may require transcoding.`)
   if (audio?.codec_name === 'truehd') {
-    warnings.push('TrueHD requires audio transcoding in the LG C4 native Plex app.')
+    warnings.push('TrueHD may require audio transcoding on your playback device.')
   }
   if (audio?.codec_name === 'dts' && /DTS[ -]?HD|MA|MASTER AUDIO|HIGH RESOLUTION/i.test(audioMetadataText(audio))) {
-    warnings.push('DTS-HD is not natively supported by the Sonos profile.')
+    warnings.push('DTS-HD may require audio transcoding on your playback device.')
   }
 
   const resolution = resolutionLabel(video)

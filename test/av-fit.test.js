@@ -13,7 +13,7 @@ test('normalizes feed sizes to gigabytes', () => {
   assert.equal(sizeInGigabytes('Size unknown'), null)
 })
 
-test('recognizes a strong C4 and Arc Ultra title-based fit', () => {
+test('recognizes a strong title-based A/V fit', () => {
   const result = analyzeAvFit(release('best', 'Movie 2160p WEB-DL DOVI HDR HEVC DDP5.1 Atmos', '8.4 GB'))
   assert.equal(result.eligible, true)
   assert.deepEqual(result.signals, ['4K', 'HEVC', 'Dolby Vision', 'Dolby Atmos', 'Under 10 GB'])
@@ -50,7 +50,7 @@ test('keeps DTS-HD releases in search results without awarding Reel Certified', 
   assert.equal(analyzeAvFit(release('dts', `${title} DTS`, '7 GB')).eligible, true)
 })
 
-test('does not mistake HDR10+ for the C4-supported HDR10 format', () => {
+test('distinguishes HDR10+ from HDR10', () => {
   const result = analyzeAvFit(release('hdr10plus', 'Movie 2160p WEB-DL HDR10+ HEVC EAC3', '8 GB'))
   assert.ok(!result.signals.includes('HDR10'))
 })

@@ -1,15 +1,16 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
+import manifest from '../package.json' with { type: 'json' }
 
+export const APP_VERSION = manifest.version
 export const PROJECT_ROOT = fileURLToPath(new URL('../', import.meta.url))
 export const CONFIG_FILE = 'config/reel.env'
 export const WEBOS_DOWNLOAD_PATH = '/downloads/reel-universe.ipk'
 export const WEBOS_PACKAGE_FILE = path.join(PROJECT_ROOT, 'packages', path.basename(WEBOS_DOWNLOAD_PATH))
-export const LEGACY_PUBLIC_HOST = '192.168.0.25'
-const LEGACY_STORAGE_UUID = '6729ebd2-3b51-4781-9a1e-1cf809336586'
+export const DEFAULT_PLEX_TOKEN_FILE = 'config/plex-token'
 
 function readOptionalFile(file) {
   try {
@@ -50,7 +51,7 @@ export function readConfig({ projectDir = PROJECT_ROOT, env = process.env } = {}
     throw new Error('Movie and download folders must be separate directories under the storage mount.')
   }
 
-  const publicHost = values.REEL_PUBLIC_HOST ?? LEGACY_PUBLIC_HOST
+  const publicHost = values.REEL_PUBLIC_HOST
   const publicAddress = values.REEL_PUBLIC_URL ?? (publicHost ? `http://${publicHost}:${port}` : '')
   const publicUrl = publicAddress ? httpUrl(publicAddress, 'REEL_PUBLIC_URL', { originOnly: true }) : null
   const healthHost = host === '0.0.0.0' ? '127.0.0.1' : host === '::' ? '::1' : host
@@ -61,6 +62,8 @@ export function readConfig({ projectDir = PROJECT_ROOT, env = process.env } = {}
   const plexPort = plexApiUrl.port ? `:${plexApiUrl.port}` : ''
   const fallbackPlexPlayback = localPlex && publicUrl ? `${plexApiUrl.protocol}//${publicUrl.hostname}${plexPort}` : plexApiUrl.origin
   const plexPlaybackUrl = httpUrl(values.PLEX_PLAYBACK_URL || fallbackPlexPlayback, 'PLEX_PLAYBACK_URL', { originOnly: true })
+  const legacyPlexTokenFile = path.join(homedir(), '.config/reel-relay/plex-token')
+  const useLegacyPlexToken = !existsSync(path.resolve(projectDir, DEFAULT_PLEX_TOKEN_FILE)) && existsSync(legacyPlexTokenFile)
   const threshold = (key, legacyFile, fallback) => {
     const raw = values[key] ?? readOptionalFile(path.resolve(projectDir, 'config', legacyFile)).trim()
     const number = raw === '' ? fallback : Number(raw)
@@ -73,15 +76,16 @@ export function readConfig({ projectDir = PROJECT_ROOT, env = process.env } = {}
     port,
     publicUrl,
     healthUrl,
+    deployHost: values.REEL_DEPLOY_HOST || '',
     storageRoot,
-    storageUuid: values.REEL_STORAGE_UUID ?? LEGACY_STORAGE_UUID,
+    storageUuid: values.REEL_STORAGE_UUID || '',
     movieDir,
     downloadDir,
     transmissionRpcUrl: httpUrl(values.TRANSMISSION_RPC_URL || 'http://127.0.0.1:9091/transmission/rpc', 'TRANSMISSION_RPC_URL'),
     plexApiUrl,
     plexPlaybackUrl,
     feedConfigPath: settingPath(values.FEED_CONFIG_PATH, 'config/iptorrents-feed-url'),
-    plexTokenFile: settingPath(values.PLEX_TOKEN_FILE, path.join(homedir(), '.config/reel-relay/plex-token')),
+    plexTokenFile: settingPath(values.PLEX_TOKEN_FILE, useLegacyPlexToken ? legacyPlexTokenFile : DEFAULT_PLEX_TOKEN_FILE),
     tmdbTokenFile: settingPath(values.TMDB_TOKEN_FILE, 'config/tmdb-read-token'),
     ssapCertFile: settingPath(values.LG_SSAP_CERT_FILE, 'server/lg-tv-ssap.pem'),
     ffprobeBinary: values.FFPROBE_BINARY || '/usr/bin/ffprobe',

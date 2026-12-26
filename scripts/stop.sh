@@ -2,6 +2,8 @@
 set -Eeuo pipefail
 
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/service-pid.sh
+source "$PROJECT_DIR/scripts/service-pid.sh"
 PID_FILE="$PROJECT_DIR/run/reel-universe.pid"
 
 if [[ ! -f "$PID_FILE" ]]; then
@@ -10,10 +12,10 @@ if [[ ! -f "$PID_FILE" ]]; then
 fi
 
 pid="$(<"$PID_FILE")"
-if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+if is_reel_universe_pid "$PROJECT_DIR" "$pid"; then
   kill "$pid"
   for _ in {1..20}; do
-    if ! kill -0 "$pid" 2>/dev/null; then
+    if ! is_reel_universe_pid "$PROJECT_DIR" "$pid"; then
       rm -f "$PID_FILE"
       printf 'Reel Universe stopped.\n'
       exit 0

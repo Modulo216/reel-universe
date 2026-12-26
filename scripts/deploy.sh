@@ -2,7 +2,10 @@
 set -Eeuo pipefail
 
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-DEPLOY_HOST="${REEL_DEPLOY_HOST:-shadey216@192.168.0.25}"
+DEPLOY_HOST="${REEL_DEPLOY_HOST:-}"
+if [[ -z "$DEPLOY_HOST" ]]; then
+  DEPLOY_HOST=$(node "$PROJECT_DIR/scripts/runtime-config.js" deploy-host)
+fi
 REMOTE_DIR="${REEL_DEPLOY_DIR:-/storage/apps/reel-universe}"
 SSH_OPTIONS=(-o BatchMode=yes -o ConnectTimeout=10)
 
@@ -12,6 +15,11 @@ for command_name in rsync ssh curl; do
     exit 1
   fi
 done
+
+if [[ -z "$DEPLOY_HOST" ]]; then
+  printf 'Error: set REEL_DEPLOY_HOST to user@hostname in config/reel.env or your shell.\n' >&2
+  exit 1
+fi
 
 if [[ ! "$DEPLOY_HOST" =~ ^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$ ]]; then
   printf 'Error: invalid REEL_DEPLOY_HOST value: %s\n' "$DEPLOY_HOST" >&2
@@ -28,13 +36,13 @@ if [[ ! -f "$PROJECT_DIR/dist/index.html" ]]; then
   exit 1
 fi
 
-printf 'Creating a staging directory on the Pi...\n'
+printf 'Creating a staging directory on the server...\n'
 # REMOTE_DIR is validated above and intentionally expanded by this client.
 # shellcheck disable=SC2029
 WORK_DIR=$(ssh "${SSH_OPTIONS[@]}" "$DEPLOY_HOST" "test -x '$REMOTE_DIR/scripts/stop.sh' && test -x '$REMOTE_DIR/scripts/start.sh' && mkdir -p '$REMOTE_DIR/run' && mktemp -d '$REMOTE_DIR/run/deploy.XXXXXXXX'")
 work_name="${WORK_DIR##*/}"
 if [[ ! "$work_name" =~ ^deploy\.[A-Za-z0-9]{8}$ || "$WORK_DIR" != "$REMOTE_DIR/run/$work_name" ]]; then
-  printf 'The Pi did not return a valid staging directory.\n' >&2
+  printf 'The server did not return a valid staging directory.\n' >&2
   exit 1
 fi
 
@@ -51,12 +59,12 @@ rsync -az --human-readable --itemize-changes -e "ssh ${SSH_OPTIONS[*]}" \
   --exclude '/packages' \
   "$PROJECT_DIR/" "$DEPLOY_HOST:$WORK_DIR/release/"
 
-printf 'Activating the staged release. The Pi logs the result in %s/activation.log.\n' "$WORK_DIR"
+printf 'Activating the staged release. The server logs the result in %s/activation.log.\n' "$WORK_DIR"
 activation_status=0
 activation_output=$(ssh "${SSH_OPTIONS[@]}" "$DEPLOY_HOST" bash -s -- "$REMOTE_DIR" "$WORK_DIR" <<'REMOTE'
 set -euo pipefail
 work_dir=$2
-# Keep running the activation and rollback locally if the Mac disconnects.
+# Keep the activation and rollback running on the server if the SSH connection drops.
 nohup bash "$work_dir/release/scripts/activate-release.sh" "$1" "$work_dir" \
   </dev/null >"$work_dir/activation.log" 2>&1 &
 activation_pid=$!
@@ -71,7 +79,7 @@ if ((activation_status != 0)); then exit "$activation_status"; fi
 
 service_port=$(sed -n 's/^REEL_DEPLOY_PORT=\([0-9][0-9]*\)$/\1/p' <<< "$activation_output")
 if [[ ! "$service_port" =~ ^[0-9]+$ ]]; then
-  printf 'The Pi activated the release without reporting its health-check port.\n' >&2
+  printf 'The server activated the release without reporting its health-check port.\n' >&2
   exit 1
 fi
 HEALTH_URL="${REEL_HEALTH_URL:-http://${DEPLOY_HOST#*@}:$service_port/api/status}"

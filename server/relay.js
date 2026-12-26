@@ -6,7 +6,7 @@ import { findStorageMount } from './storage.js'
 import { verifyMediaFile } from './media-verification.js'
 import { findMovieSearchMatches, MOVIE_DIR } from './movie-library.js'
 import { resolvePlaybackDestination } from './playback-devices.js'
-import { fetchPlexPoster, isPlexPosterPath, playInPlex, plexRequest, plexWebMovieUrl } from './plex-playback.js'
+import { fetchPlexPoster, findPlexLibraryForFolder, isPlexPosterPath, playInPlex, plexRequest, plexWebMovieUrl } from './plex-playback.js'
 import {
   describeStorageIo, sampleStorageIo, summarizeTorrentActivity, TRANSMISSION_ACTIVITY_FIELDS,
 } from './transmission-diagnostics.js'
@@ -198,8 +198,7 @@ async function getPlexState({ force = false } = {}) {
   try {
     const payload = await plexRequest('/library/sections')
     const sections = asArray(payload.MediaContainer?.Directory)
-    const normalizedMovieDir = path.resolve(MOVIE_DIR)
-    const section = sections.find((candidate) => asArray(candidate.Location).some((location) => path.resolve(location.path) === normalizedMovieDir))
+    const section = findPlexLibraryForFolder(sections, MOVIE_DIR)
       || sections.find((candidate) => candidate.type === 'movie')
 
     if (!section) throw new Error('No Plex movie library was found.')

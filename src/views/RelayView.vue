@@ -96,8 +96,8 @@ function loadCompleted() {
   completedRequest = (async () => {
     try {
       status.value = await fetchJson('/api/relay/status', { signal })
-      if (!status.value.storage.mounted) throw new Error('The storage drive is not mounted. Run the media startup script first.')
-      if (!status.value.transmission.online) throw new Error('Transmission is offline. Start the media stack and refresh.')
+      if (!status.value.storage.mounted) throw new Error('Mount the configured storage drive and refresh.')
+      if (!status.value.transmission.online) throw new Error('Start Transmission and refresh.')
       const data = await fetchJson('/api/relay/torrents', { signal })
       torrents.value = data.torrents || []
       torrentSnapshotAtMs.value = Date.parse(data.refreshedAt) || Date.now()

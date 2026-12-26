@@ -5,8 +5,9 @@ import { networkInterfaces } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs, promisify } from 'node:util'
-import { CONFIG_FILE, LEGACY_PUBLIC_HOST, PROJECT_ROOT, WEBOS_DOWNLOAD_PATH, WEBOS_PACKAGE_FILE, readConfig } from '../server/config.js'
+import { CONFIG_FILE, DEFAULT_PLEX_TOKEN_FILE, PROJECT_ROOT, WEBOS_DOWNLOAD_PATH, WEBOS_PACKAGE_FILE, readConfig } from '../server/config.js'
 import { validateRecommendedFeedUrl } from '../server/feed.js'
+import { findPlexLibraryForFolder } from '../server/plex-playback.js'
 import { findStorageMount } from '../server/storage.js'
 
 const exec = promisify(execFile)
@@ -31,14 +32,12 @@ export async function createSetupConfig({
   const configPath = path.join(projectDir, CONFIG_FILE)
   if (existsSync(configPath)) return false
   const baseline = readConfig({ projectDir, env })
-  const legacy = ['run/reel-universe.log', 'run/reel-universe.pid', 'config/reel-clear-seed-days', 'config/reel-clear-ratio']
-    .some((file) => existsSync(path.join(projectDir, file)))
-  const address = legacy ? LEGACY_PUBLIC_HOST : lanAddress()
-  const uuid = legacy ? baseline.storageUuid : (await findMount(baseline.storageRoot)).uuid
+  const uuid = baseline.storageUuid || (await findMount(baseline.storageRoot)).uuid
+  const tokenPath = path.relative(projectDir, baseline.plexTokenFile)
   const defaults = {
-    REEL_PUBLIC_HOST: address,
+    REEL_PUBLIC_HOST: lanAddress(),
     REEL_STORAGE_UUID: uuid || '',
-    PLEX_TOKEN_FILE: legacy ? baseline.plexTokenFile : 'config/plex-token',
+    PLEX_TOKEN_FILE: tokenPath === DEFAULT_PLEX_TOKEN_FILE ? tokenPath : baseline.plexTokenFile,
   }
   const template = await readFile(new URL('../.env.example', import.meta.url), 'utf8')
   const content = template.replace(/^(?:# )?([A-Z][A-Z0-9_]*)=.*$/gm, (line, key) => {
@@ -90,7 +89,7 @@ async function runChecks(settings) {
   const mounted = Boolean(settings.storageUuid && storage.uuid === settings.storageUuid)
   const checks = await Promise.all([
     Promise.resolve(['Node.js', true, process.version]),
-    Promise.resolve(['LAN address', Boolean(settings.publicUrl), settings.publicUrl?.origin || 'Set REEL_PUBLIC_HOST to the Pi hostname or address.']),
+    Promise.resolve(['LAN address', Boolean(settings.publicUrl), settings.publicUrl?.origin || 'Set REEL_PUBLIC_HOST to the server hostname or address.']),
     exec(settings.ffprobeBinary, ['-version'], { timeout: 2_000 })
       .then(() => ['ffprobe', true], () => ['ffprobe', false, 'Install ffmpeg or set FFPROBE_BINARY.']),
     Promise.resolve(['Storage mount', mounted, mounted ? settings.storageRoot : 'Mount the drive and verify REEL_STORAGE_ROOT and REEL_STORAGE_UUID.']),
@@ -99,7 +98,7 @@ async function runChecks(settings) {
       : Promise.resolve(['Relay hard links', null, 'Check the storage mount first.']),
     checkFeed(settings.feedConfigPath).then((valid) => ['IPTorrents feed', valid, valid ? undefined : 'Check the Recommended download RSS URL and file mode 600, or run scripts/install-feed-url.sh.']),
     transmissionResponds(settings.transmissionRpcUrl).then((valid) => ['Transmission RPC', valid, valid ? undefined : 'Check TRANSMISSION_RPC_URL and the Transmission service.']),
-    plexLibraryAccessible(settings).then((valid) => ['Plex', valid, valid ? undefined : 'Check PLEX_BASE_URL and whether the token in PLEX_TOKEN_FILE can access the Plex library.']),
+    checkPlexLibrary(settings),
     privateFile(settings.tmdbTokenFile).then((valid) => ['TMDB token', valid || null, valid ? undefined : 'Optional for Radar artwork. Store it in a private file with mode 600.']),
   ])
   for (const [label, valid, detail] of checks) {
@@ -130,41 +129,43 @@ async function transmissionResponds(url) {
   return false
 }
 
-export async function plexLibraryAccessible(settings) {
-  if (!(await privateFile(settings.plexTokenFile))) return false
+export async function checkPlexLibrary(settings) {
+  const inaccessible = ['Plex', false, 'Check PLEX_BASE_URL and whether the token in PLEX_TOKEN_FILE can access the Plex library.']
+  if (!(await privateFile(settings.plexTokenFile))) return inaccessible
   try {
     const token = (await readFile(settings.plexTokenFile, 'utf8')).trim()
-    if (!token) return false
+    if (!token) return inaccessible
     const response = await fetch(new URL('/library/sections', settings.plexApiUrl), {
-      headers: { 'X-Plex-Token': token }, redirect: 'error', signal: AbortSignal.timeout(3_000),
+      headers: { Accept: 'application/json', 'X-Plex-Token': token }, redirect: 'error', signal: AbortSignal.timeout(3_000),
     })
-    await response.body?.cancel()
-    return response.ok
+    if (!response.ok) {
+      await response.body?.cancel()
+      return inaccessible
+    }
+    const { MediaContainer } = await response.json()
+    const section = findPlexLibraryForFolder(MediaContainer?.Directory, settings.movieDir)
+    if (!section) return ['Plex', false, `Add ${settings.movieDir} to a Plex library using the same path.`]
+    return ['Plex', true]
   } catch {
-    return false
+    return inaccessible
   }
 }
 
-async function prepareWebOs(output, publicUrl) {
-  if (!publicUrl) throw new Error('Set REEL_PUBLIC_URL to the Pi address before preparing a webOS launcher.')
+async function prepareWebOs(destination, publicUrl) {
   if (/["'&<>]/.test(publicUrl.hostname)) throw new Error('Use a valid hostname or IP address for the webOS launcher.')
   const source = path.join(PROJECT_ROOT, 'webos')
-  const destination = path.resolve(output)
-  if (destination.startsWith(source + path.sep)) throw new Error('Choose an output directory outside the source webos folder.')
   const html = await readFile(path.join(source, 'index.html'), 'utf8')
-  const defaultUrl = `http://${LEGACY_PUBLIC_HOST}:8788/`
-  if (!html.includes(defaultUrl)) throw new Error('The webOS launcher template is missing its default URL.')
-  await mkdir(path.dirname(destination), { recursive: true })
-  await mkdir(destination)
+  const urlPlaceholder = '__REEL_UNIVERSE_URL__'
+  if (!html.includes(urlPlaceholder)) throw new Error('The webOS launcher template is missing its URL placeholder.')
   await cp(source, destination, { recursive: true })
-  await writeFile(path.join(destination, 'index.html'), html.replaceAll(defaultUrl, publicUrl.href))
+  await writeFile(path.join(destination, 'index.html'), html.replaceAll(urlPlaceholder, () => publicUrl.href))
 }
 
 async function packageWebOs({ configFile, publicUrl }) {
   if (!existsSync(configFile) && !process.env.REEL_PUBLIC_URL && !process.env.REEL_PUBLIC_HOST) {
-    throw new Error('Run npm run setup first or set REEL_PUBLIC_HOST to the Pi address.')
+    throw new Error('Run npm run setup first or set REEL_PUBLIC_HOST to the server address.')
   }
-  if (!publicUrl) throw new Error('Set REEL_PUBLIC_HOST or REEL_PUBLIC_URL to the Pi address before packaging.')
+  if (!publicUrl) throw new Error('Set REEL_PUBLIC_HOST or REEL_PUBLIC_URL to the server address before packaging.')
 
   const packages = path.dirname(WEBOS_PACKAGE_FILE)
   await mkdir(packages, { recursive: true })
@@ -175,7 +176,7 @@ async function packageWebOs({ configFile, publicUrl }) {
     try {
       await exec('ares-package', ['-o', staging, launcher], { timeout: 30_000 })
     } catch (error) {
-      if (error.code === 'ENOENT') throw new Error('Install the LG webOS CLI on the Pi with npm install -g @webos-tools/cli.')
+      if (error.code === 'ENOENT') throw new Error('Install the LG webOS CLI on the server with npm install -g @webos-tools/cli.')
       throw error
     }
 
@@ -188,29 +189,22 @@ async function packageWebOs({ configFile, publicUrl }) {
     await rm(staging, { recursive: true, force: true })
   }
   console.log(`Built ${WEBOS_PACKAGE_FILE}`)
-  console.log(`Download on your Mac at ${new URL(WEBOS_DOWNLOAD_PATH, publicUrl).href}`)
+  console.log(`Download the launcher at ${new URL(WEBOS_DOWNLOAD_PATH, publicUrl).href}`)
 }
 
 async function main() {
   const { values } = parseArgs({ options: {
-    check: { type: 'boolean' }, 'webos-output': { type: 'string' }, 'webos-package': { type: 'boolean' },
+    check: { type: 'boolean' }, 'webos-package': { type: 'boolean' },
   } })
   if (values['webos-package']) {
     await packageWebOs(readConfig())
-    return
-  }
-  if (values['webos-output']) {
-    const { publicUrl } = readConfig()
-    const output = path.resolve(values['webos-output'])
-    await prepareWebOs(output, publicUrl)
-    console.log(`Prepared a webOS launcher in ${output} for ${publicUrl.origin}.`)
     return
   }
   const created = values.check ? false : await createSetupConfig()
   const settings = readConfig()
   if (created) console.log(`Created ${settings.configFile}.`)
   else if (existsSync(settings.configFile)) console.log(`Using existing ${settings.configFile}.`)
-  else console.log('Checking the current environment and legacy defaults.')
+  else console.log('Checking the current environment and defaults.')
   if (!(await runChecks(settings))) process.exitCode = 1
 }
 

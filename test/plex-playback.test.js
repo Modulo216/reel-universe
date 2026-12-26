@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { config } from '../server/config.js'
 import { findPlexApp, playInPlex, plexRequest, plexWebMovieUrl } from '../server/plex-playback.js'
 
-const c4 = { id: 'c4', address: '192.168.0.213', plexClientId: 'plex-c4' }
-const gx = { id: 'gx', address: '192.168.0.201', plexClientId: 'plex-gx' }
+const livingRoom = { id: 'living-room', address: '192.0.2.213', plexClientId: 'plex-living-room' }
+const den = { id: 'den', address: '192.0.2.201', plexClientId: 'plex-den' }
 
 test('finds the installed Plex app from the LG application list', () => {
   const plex = findPlexApp([
@@ -17,7 +18,7 @@ test('finds the installed Plex app from the LG application list', () => {
 test('queues the chosen Plex media and starts warm playback without a fixed delay', async () => {
   const calls = []
   const waits = []
-  const result = await playInPlex({ ratingKey: '901', mediaIndex: 1, offset: 30_000 }, c4, {
+  const result = await playInPlex({ ratingKey: '901', mediaIndex: 1, offset: 30_000 }, livingRoom, {
     launchPlex: async (tv) => {
       calls.push({ phase: 'launch', tv })
       return { coldStart: false }
@@ -28,7 +29,7 @@ test('queues the chosen Plex media and starts warm playback without a fixed dela
       calls.push({ pathname, options })
       if (pathname === '/identity') return { MediaContainer: { machineIdentifier: 'test-server' } }
       if (pathname === '/clients') {
-        return { MediaContainer: { Server: [{ machineIdentifier: c4.plexClientId }] } }
+        return { MediaContainer: { Server: [{ machineIdentifier: livingRoom.plexClientId }] } }
       }
       if (pathname === '/playQueues') return { MediaContainer: { playQueueID: 91 } }
       return null
@@ -38,7 +39,7 @@ test('queues the chosen Plex media and starts warm playback without a fixed dela
   assert.deepEqual(waits, [])
   assert.equal(calls[0].pathname, '/identity')
   assert.equal(calls[1].phase, 'launch')
-  assert.deepEqual(calls[1].tv, c4)
+  assert.deepEqual(calls[1].tv, livingRoom)
   assert.equal(calls[2].pathname, '/clients')
   assert.equal(calls[3].pathname, '/playQueues')
   assert.equal(calls[3].options.method, 'POST')
@@ -46,7 +47,7 @@ test('queues the chosen Plex media and starts warm playback without a fixed dela
   assert.equal(calls[3].options.query.type, 'video')
   assert.equal(calls[3].options.query.uri, 'server://test-server/com.plexapp.plugins.library/library/metadata/901')
   assert.equal(calls[4].pathname, '/player/playback/playMedia')
-  assert.equal(calls[4].options.targetClient, c4.plexClientId)
+  assert.equal(calls[4].options.targetClient, livingRoom.plexClientId)
   assert.equal(calls[4].options.query.key, '/library/metadata/901')
   assert.equal(calls[4].options.query.machineIdentifier, 'test-server')
   assert.equal(calls[4].options.query.containerKey, '/playQueues/91')
@@ -58,19 +59,19 @@ test('queues the chosen Plex media and starts warm playback without a fixed dela
 test('keeps the ten-second cold-launch delay', async () => {
   const waits = []
   let checks = 0
-  await playInPlex({ ratingKey: '902', mediaIndex: 0 }, gx, {
+  await playInPlex({ ratingKey: '902', mediaIndex: 0 }, den, {
     launchPlex: async () => ({ coldStart: true }),
     readToken: async () => 'server-token',
     wait: async (milliseconds) => { waits.push(milliseconds) },
     requestPlex: async (pathname, { targetClient }) => {
       if (pathname === '/identity') return { MediaContainer: { machineIdentifier: 'test-server' } }
       if (pathname === '/clients') {
-        const clients = [{ machineIdentifier: c4.plexClientId }]
-        if (++checks === 2) clients.push({ machineIdentifier: gx.plexClientId })
+        const clients = [{ machineIdentifier: livingRoom.plexClientId }]
+        if (++checks === 2) clients.push({ machineIdentifier: den.plexClientId })
         return { MediaContainer: { Server: clients } }
       }
       if (pathname === '/playQueues') return { MediaContainer: { playQueueID: 92 } }
-      assert.equal(targetClient, gx.plexClientId)
+      assert.equal(targetClient, den.plexClientId)
       return null
     },
   })
@@ -82,7 +83,7 @@ test('retries a timed-out client lookup and starts playback when the target appe
   const calls = []
   const waits = []
   let checks = 0
-  const result = await playInPlex({ ratingKey: '901', mediaIndex: 0 }, c4, {
+  const result = await playInPlex({ ratingKey: '901', mediaIndex: 0 }, livingRoom, {
     launchPlex: async () => ({ coldStart: false }),
     readToken: async () => 'server-token',
     wait: async (milliseconds) => { waits.push(milliseconds) },
@@ -91,10 +92,10 @@ test('retries a timed-out client lookup and starts playback when the target appe
       if (pathname === '/identity') return { MediaContainer: { machineIdentifier: 'test-server' } }
       if (pathname === '/clients') {
         if (++checks === 1) throw new DOMException('Client lookup timed out', 'TimeoutError')
-        return { MediaContainer: { Server: { machineIdentifier: c4.plexClientId } } }
+        return { MediaContainer: { Server: { machineIdentifier: livingRoom.plexClientId } } }
       }
       if (pathname === '/playQueues') return { MediaContainer: { playQueueID: 91 } }
-      assert.equal(options.targetClient, c4.plexClientId)
+      assert.equal(options.targetClient, livingRoom.plexClientId)
     },
   })
 
@@ -106,7 +107,7 @@ test('retries a timed-out client lookup and starts playback when the target appe
 test('keeps repeated client timeouts inside the readiness deadline', async () => {
   let elapsed = 0
   const timeouts = []
-  await assert.rejects(playInPlex({ ratingKey: '901', mediaIndex: 0 }, c4, {
+  await assert.rejects(playInPlex({ ratingKey: '901', mediaIndex: 0 }, livingRoom, {
     launchPlex: async () => ({ coldStart: false }),
     readToken: async () => 'server-token',
     now: () => elapsed,
@@ -126,7 +127,7 @@ test('keeps repeated client timeouts inside the readiness deadline', async () =>
 
 test('fails immediately when the client lookup returns an error other than a timeout', async () => {
   const error = new Error('Plex /clients returned HTTP 401.')
-  await assert.rejects(playInPlex({ ratingKey: '901', mediaIndex: 0 }, c4, {
+  await assert.rejects(playInPlex({ ratingKey: '901', mediaIndex: 0 }, livingRoom, {
     launchPlex: async () => ({ coldStart: false }),
     readToken: async () => 'server-token',
     wait: () => assert.fail('Unexpected readiness retry'),
@@ -139,34 +140,34 @@ test('fails immediately when the client lookup returns an error other than a tim
 })
 
 test('locks starting playback per TV and releases the lock after failure', async () => {
-  let failC4
-  const c4Launch = new Promise((_, reject) => { failC4 = reject })
+  let failLivingRoom
+  const livingRoomLaunch = new Promise((_, reject) => { failLivingRoom = reject })
   const options = {
     readToken: async () => 'server-token',
-    launchPlex: (tv) => tv.id === 'c4' ? c4Launch : Promise.resolve({ coldStart: false }),
+    launchPlex: (tv) => tv.id === 'living-room' ? livingRoomLaunch : Promise.resolve({ coldStart: false }),
     requestPlex: async (pathname, { targetClient }) => {
       if (pathname === '/identity') return { MediaContainer: { machineIdentifier: 'test-server' } }
-      if (pathname === '/clients') return { MediaContainer: { Server: { machineIdentifier: gx.plexClientId } } }
+      if (pathname === '/clients') return { MediaContainer: { Server: { machineIdentifier: den.plexClientId } } }
       if (pathname === '/playQueues') return { MediaContainer: { playQueueID: 92 } }
-      assert.equal(targetClient, gx.plexClientId)
+      assert.equal(targetClient, den.plexClientId)
     },
   }
   const media = { ratingKey: '902', mediaIndex: 0 }
-  const first = playInPlex(media, c4, options)
+  const first = playInPlex(media, livingRoom, options)
   const failure = assert.rejects(first, /could not launch/)
-  await assert.rejects(playInPlex(media, { ...c4, address: '192.168.0.214' }, options), { statusCode: 409 })
-  assert.deepEqual(await playInPlex(media, gx, options), { ok: true })
-  failC4(new Error('could not launch'))
+  await assert.rejects(playInPlex(media, { ...livingRoom, address: '192.0.2.214' }, options), { statusCode: 409 })
+  assert.deepEqual(await playInPlex(media, den, options), { ok: true })
+  failLivingRoom(new Error('could not launch'))
   await failure
-  await assert.rejects(playInPlex(media, c4, options), /could not launch/)
+  await assert.rejects(playInPlex(media, livingRoom, options), /could not launch/)
 })
 
 test('sends the resolved TV identifier in the Plex Companion request header', async () => {
   await plexRequest('/player/playback/playMedia', {
     token: 'server-token',
-    targetClient: gx.plexClientId,
+    targetClient: den.plexClientId,
     fetchImpl: async (_url, { headers }) => {
-      assert.equal(headers['X-Plex-Target-Client-Identifier'], gx.plexClientId)
+      assert.equal(headers['X-Plex-Target-Client-Identifier'], den.plexClientId)
       return new Response('{}')
     },
   })
@@ -179,5 +180,5 @@ test('builds a local Plex Web movie link without embedding Plex credentials', as
       return { MediaContainer: { machineIdentifier: 'plex-server-test' } }
     },
   })
-  assert.equal(url, 'http://192.168.0.25:32400/web/index.html#!/server/plex-server-test/details?key=%2Flibrary%2Fmetadata%2F901')
+  assert.equal(url, `${config.plexPlaybackUrl.origin}/web/index.html#!/server/plex-server-test/details?key=%2Flibrary%2Fmetadata%2F901`)
 })

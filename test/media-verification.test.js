@@ -71,7 +71,7 @@ test('flags TrueHD Atmos for native Plex audio transcoding', () => {
   assert.equal(result.summary, '4K · HEVC 10-bit · Dolby Vision · TrueHD Atmos 7.1')
   assert.equal(result.audio.atmos, true)
   assert.equal(result.checks.premiumAudio, false)
-  assert.match(result.warnings[0], /TrueHD requires audio transcoding/)
+  assert.match(result.warnings[0], /TrueHD may require audio transcoding/)
 })
 
 test('flags unsupported and over-4K streams for review', () => {

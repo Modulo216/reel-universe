@@ -1,7 +1,8 @@
 import { X509Certificate } from 'node:crypto'
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
 import WebSocket from 'ws'
-import { config } from './config.js'
+import { APP_VERSION, config } from './config.js'
 import { playbackPairingFile } from './playback-devices.js'
 
 const { ssapCertFile: SSAP_CERT_FILE, plexApiUrl: PLEX_BASE_URL, plexTokenFile: PLEX_TOKEN_FILE, plexPlaybackUrl } = config
@@ -212,6 +213,12 @@ export function findPlexApp(apps) {
   }) || null
 }
 
+export function findPlexLibraryForFolder(sections, folder) {
+  return [sections ?? []].flat().find((section) => [section?.Location ?? []].flat().some((location) => (
+    typeof location?.path === 'string' && path.resolve(location.path) === folder
+  )))
+}
+
 export async function launchPlexViaSsap(tv) {
   const client = await connectSsap(tv)
 
@@ -298,7 +305,7 @@ export async function plexRequest(pathname, {
     'X-Plex-Platform': 'Linux',
     'X-Plex-Platform-Version': '1',
     'X-Plex-Product': 'Reel Universe',
-    'X-Plex-Version': '3.0.0',
+    'X-Plex-Version': APP_VERSION,
   }
   if (targetClient) headers['X-Plex-Target-Client-Identifier'] = targetClient
 

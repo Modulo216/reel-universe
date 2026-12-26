@@ -8,7 +8,6 @@ const exec = promisify(execFile)
 const DEVICE_CONFIG = new URL('../config/playback-tvs.json', import.meta.url)
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/
 const MAC_PATTERN = /^(?:[a-f0-9]{2}:){5}[a-f0-9]{2}$/i
-const TV_NAMES = new Map([['c4', 'Living Room C4'], ['gx', 'Rec Room GX']])
 const SSDP_SERVICE = 'urn:lge-com:service:webos-second-screen:1'
 const SSDP_ADDRESS = '239.255.255.250'
 const SSDP_PORT = 1900
@@ -28,7 +27,7 @@ async function readDevices() {
 }
 
 async function readNeighbors(address) {
-  const { stdout } = await exec('/usr/sbin/ip', ['-j', '-4', 'neigh', 'show', ...(address ? ['to', address] : [])], {
+  const { stdout } = await exec('ip', ['-j', '-4', 'neigh', 'show', ...(address ? ['to', address] : [])], {
     timeout: 2_000, maxBuffer: 16 * 1024,
   })
   return JSON.parse(stdout)
@@ -92,6 +91,10 @@ function playbackTarget(device, address) {
   return { id: device.id, address, plexClientId: device.plexClientId }
 }
 
+function deviceLabel(device) {
+  return (typeof device.label === 'string' && device.label.trim()) || device.id
+}
+
 async function requestTv(remoteAddress, devices, loadNeighbors) {
   // Identify the requesting TV by the socket's peer and its configured MAC.
   const address = (remoteAddress || '').replace(/^::ffff:/, '')
@@ -126,7 +129,7 @@ export async function resolvePlaybackDestination(remoteAddress, {
     }
     return { tv }
   }
-  if (!tvId) return { tvs: devices.map(({ id }) => ({ id, label: TV_NAMES.get(id) || id })) }
+  if (!tvId) return { tvs: devices.map((device) => ({ id: device.id, label: deviceLabel(device) })) }
 
   const device = devices.find(({ id }) => id === tvId)
   if (!device) throw Object.assign(new Error('This TV is not configured for playback.'), { statusCode: 404 })
@@ -140,7 +143,7 @@ export async function resolvePlaybackDestination(remoteAddress, {
   const candidates = discoveredMatches.length ? discoveredMatches : neighbors.filter(({ state }) => state?.includes('REACHABLE'))
   const addresses = new Set(candidates.map(({ dst }) => dst))
   if (addresses.size !== 1) {
-    throw Object.assign(new Error(`${TV_NAMES.get(tvId) || 'That TV'} is unavailable. Turn it on and try again.`), { statusCode: 503 })
+    throw Object.assign(new Error(`${deviceLabel(device)} is unavailable. Turn it on and try again.`), { statusCode: 503 })
   }
   return { tv: playbackTarget(device, [...addresses][0]) }
 }

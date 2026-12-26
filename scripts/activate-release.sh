@@ -2,13 +2,15 @@
 set -Eeuo pipefail
 shopt -s dotglob nullglob
 
-# Invoked on the Pi with the staging paths created by deploy.sh.
+# Invoked on the server with the staging paths created by deploy.sh.
 PROJECT_DIR=$1
 WORK_DIR=$2
 RELEASE_DIR="$WORK_DIR/release"
 BACKUP_DIR="$WORK_DIR/previous"
 # shellcheck source=scripts/resolve-node.sh
 source "$RELEASE_DIR/scripts/resolve-node.sh"
+# shellcheck source=scripts/service-pid.sh
+source "$RELEASE_DIR/scripts/service-pid.sh"
 service_port=$("$NODE_BINARY" "$RELEASE_DIR/scripts/runtime-config.js" port "$PROJECT_DIR")
 LOCAL_HEALTH_URL=$("$NODE_BINARY" "$RELEASE_DIR/scripts/runtime-config.js" health-url "$PROJECT_DIR")
 PHASE=preflight
@@ -20,7 +22,7 @@ check_service_pid() {
   pid=$(<"$pid_file")
   if [[ "$pid" =~ ^[1-9][0-9]*$ ]]; then
     if ! kill -0 "$pid" 2>/dev/null; then return 0; fi
-    if tr '\000' '\n' <"/proc/$pid/cmdline" | grep -Fx -- "$PROJECT_DIR/server/index.js" >/dev/null; then
+    if is_reel_universe_pid "$PROJECT_DIR" "$pid"; then
       return 0
     fi
   fi
@@ -70,7 +72,7 @@ trap 'exit 143' TERM
 
 exec 9>"$PROJECT_DIR/run/deploy.lock"
 if ! flock -n 9; then
-  printf 'Another deployment is already activating on the Pi.\n' >&2
+  printf 'Another deployment is already activating on the server.\n' >&2
   exit 1
 fi
 
@@ -110,7 +112,7 @@ for (const name of Object.keys(dependencies || {})) {
   let installed
   try { installed = readJson(project, 'node_modules', name, 'package.json').version } catch {}
   if (!expected || installed !== expected) {
-    console.error('Pi dependency %s requires %s (installed %s).', name, expected || 'a locked version', installed || 'none')
+    console.error('Server dependency %s requires %s (installed %s).', name, expected || 'a locked version', installed || 'none')
     process.exitCode = 1
   }
 }
@@ -143,5 +145,5 @@ done
 PHASE=starting
 "$PROJECT_DIR/scripts/start.sh" 9>&-
 curl -fsS --max-time 10 "$LOCAL_HEALTH_URL" >/dev/null
-printf 'Reel Universe passed its health check on the Pi. Previous files are in %s.\n' "$BACKUP_DIR"
+printf 'Reel Universe passed its health check on the server. Previous files are in %s.\n' "$BACKUP_DIR"
 printf 'REEL_DEPLOY_PORT=%s\n' "$service_port"

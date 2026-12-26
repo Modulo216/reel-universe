@@ -277,7 +277,7 @@ async function addToTransmission(allowLibraryDuplicate = false) {
   addingToTransmission.value = true
   if (allowLibraryDuplicate) {
     closeDetails()
-    showToast('Sending the selected release to Transmission on the Pi…', 'pending', 0)
+    showToast('Sending the selected release to Transmission…', 'pending', 0)
   }
 
   try {
@@ -529,7 +529,7 @@ onBeforeUnmount(() => {
       <ViewSwitcher active="radar" @navigate="emit('navigate', $event)" />
 
       <div class="topbar-status">
-        <span class="network-pill"><i></i> PI CONNECTED</span>
+        <span class="network-pill"><i></i> Server online</span>
         <time>{{ formatClock(clock) }}</time>
       </div>
     </header>
@@ -585,7 +585,7 @@ onBeforeUnmount(() => {
             Hand-picked releases from your Recommended feed
           </p>
           <p v-else class="feed-caption">
-            Ranked by title, year, and fit for your C4 + Arc Ultra
+            Ranked by title, year, and A/V fit
           </p>
           <p v-if="searchCheckFailed" class="feed-caption search-check-status" role="status">The movie library could not be checked.</p>
           <div v-if="!isRecommended && posterArtEnabled" class="poster-credits" aria-label="Artwork credits">
@@ -735,7 +735,7 @@ onBeforeUnmount(() => {
               <span class="handoff-icon" aria-hidden="true">↓</span>
               <div>
                 <strong>Ready to download</strong>
-                <p>Add this release to Transmission on the Pi.</p>
+                <p>Add this release to Transmission.</p>
               </div>
             </div>
             <button
