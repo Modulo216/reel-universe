@@ -47,15 +47,35 @@ These are intentionally outside the frozen V1 scope:
 
 ## Pi setup
 
+Put the Reel Universe source on the Pi. Install Node.js 24 or later, ffmpeg, and `curl`. A minimal Linux install also needs `findmnt` for storage checks and `ip` from `iproute2` for TV playback discovery.
+
+- Mount the media drive at `/storage` and create `/storage/torrents/complete` and `/storage/movies` on that drive. If you mount it elsewhere, set `REEL_STORAGE_ROOT` before the first setup. Give the Reel Universe account write access to both folders and permission to hard-link files created by Transmission.
+- Start Transmission and set its completed downloads directory to the same path Reel Universe uses. Reel Universe defaults to `http://127.0.0.1:9091/transmission/rpc` and expects the Pi-local RPC endpoint to accept its requests without a username or password. Keep that endpoint on loopback. [Transmission RPC settings](https://github.com/transmission/transmission/blob/main/docs/Editing-Configuration-Files.md)
+- Start Plex Media Server and add the movie folder to a Movies library. Plex must be able to read the movies and report the same file paths Reel Universe sees. This matters when mapping paths into a container. Enable automatic library scans or scan the library manually after promoting files. [Plex library settings](https://support.plex.tv/articles/200289526-library/)
+
+Run these commands from the project directory as the account that will run Reel Universe.
+
 ```bash
-cd /storage/apps/reel-universe
-npm install
-npm run check
-./scripts/install-feed-url.sh
+npm ci
+npm run setup
+```
+
+Setup creates `config/reel.env` only when it is missing. On a fresh install it records the mounted drive's UUID and detects the Pi's LAN address if there is only one candidate. If the drive was unmounted on the first run, set `REEL_STORAGE_UUID` after mounting it. Use `findmnt -n -M /storage -o UUID` with your configured mount point. If the address is unclear, set `REEL_PUBLIC_HOST` or `REEL_PUBLIC_URL` to an address your Mac and TV can reach.
+
+Run `./scripts/install-feed-url.sh` and paste your IPTorrents **Recommended Torrents download RSS URL** at the prompt. Save your Plex token on its own line in `config/plex-token` with file mode `600`, or use the path you set in `PLEX_TOKEN_FILE`. Plex's token guide links to app authentication for ongoing use. Existing installs keep their legacy Plex token path and storage UUID. [Plex authentication token guide](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)
+
+Rerun `npm run setup` and resolve any remaining `CHECK` messages. Setup uses the saved Plex token to check library access. The TMDB token is optional for Radar poster art. Rerunning preserves existing config and credentials. `npm run setup -- --check` validates the settings without creating the env file.
+
+```bash
+npm run build
 ./scripts/start.sh
 ```
 
-Open `http://192.168.0.25:8788` from the local network.
+Open the printed app URL on your Mac or another device on the same LAN and confirm Radar loads the feed and Relay connects to Transmission. Run `./scripts/start.sh` again after a Pi reboot unless you've configured a boot service. Set `NODE_BINARY` if Node is installed outside `~/.local/bin` and your `PATH`.
+
+For TV use, install the [webOS launcher](#webos-launcher), then [enable Play in Plex](#enable-play-in-plex-on-the-lg-tv).
+
+Use `config/reel.env` for host, port, service URLs, storage paths, and Reel Cleared thresholds. Shell variables override matching entries. The completed download directory is shared by Radar and Relay. Setup verifies that Relay can create a hard link between the configured folders using temporary files. Relay itself handles promotion from inside the app.
 
 ## Deploy from the Mac
 
@@ -71,7 +91,7 @@ The deployment preserves the Pi's `config/`, `run/`, `node_modules/`, and packag
 
 Before the first Reel Library deploy on an existing Pi, install its server dependency from the deployed project directory with `npm install --no-save --ignore-scripts ws@8.23.4`. Then run the normal deployment from the Mac.
 
-Reel Cleared defaults to fully promoted torrents that have seeded for 14 days or reached ratio 1.0. Optional persistent overrides can be placed on the Pi in `config/reel-clear-seed-days` and `config/reel-clear-ratio`; deployment preserves both files. The equivalent runtime variables are `REEL_CLEAR_SEED_DAYS` and `REEL_CLEAR_RATIO`.
+Reel Cleared defaults to fully promoted torrents that have seeded for 14 days or reached ratio 1.0. Use `REEL_CLEAR_SEED_DAYS` and `REEL_CLEAR_RATIO` in `config/reel.env` to override the thresholds. Existing `config/reel-clear-seed-days` and `config/reel-clear-ratio` files remain effective for thresholds that are unset.
 
 ### Radar poster artwork
 
@@ -79,9 +99,22 @@ Copy the **API Read Access Token** from [TMDB account API settings](https://www.
 
 Radar loads posters as search cards scroll into view. Titles need an identifiable release year, or first-air year for series. Missing or ambiguous matches show a placeholder. The TV receives artwork from Reel Universe, and the TMDB request carries only the cleaned title and year.
 
-### Play in Plex on multiple TVs
+### Enable Play in Plex on the LG TV
 
-Put the enrolled TVs in `config/playback-tvs.json` on the Pi. Each TV needs a unique ID, the hardware address of its LAN interface, and the native Plex client's `machineIdentifier` from the Plex server's `/clients` response while Plex is open on that TV.
+Install the native Plex app on each TV, sign in, and open it so it connects to your Plex server. The following command lists the Plex client names and IDs using your saved token. Run it from the Reel Universe directory on the Pi.
+
+```bash
+node --input-type=module <<'JS'
+import { plexRequest } from './server/plex-playback.js'
+
+const { MediaContainer } = await plexRequest('/clients')
+for (const client of [MediaContainer?.Server ?? []].flat()) {
+  console.log(client.name || client.host, client.machineIdentifier)
+}
+JS
+```
+
+Add each TV to `config/playback-tvs.json` on the Pi. Use a unique ID, the MAC address of the TV's active network interface, and the native Plex client's `machineIdentifier` from the command above.
 
 ```json
 [
@@ -89,16 +122,54 @@ Put the enrolled TVs in `config/playback-tvs.json` on the Pi. Each TV needs a un
 ]
 ```
 
-The Pi and TVs must be on the same IPv4 LAN so the Pi can look up each TV's hardware address from the address that made the playback request. DHCP can assign a new IP without changing the configuration. Update the hardware address if a TV switches between Wi-Fi and Ethernet. Confirm LG's connection prompt on the first launch. SSAP keys are stored separately as `config/playback-<id>.key` on the Pi and are preserved across deploys.
+The Pi and TVs must be on the same IPv4 LAN so the Pi can look up the requesting TV by MAC address. DHCP can assign a new IP without changing playback configuration. Update the MAC address if a TV switches between Wi-Fi and Ethernet.
+
+After installing the Reel Universe launcher, test **Play in Plex** from Reel Library with a promoted movie that Plex has indexed and Transmission is still seeding. Accept LG's connection prompt on the first launch. Reel Universe stores the playback pairing as `config/playback-<id>.key` on the Pi.
 
 ## webOS launcher
 
-The `webos/` directory is a hosted web app that redirects to the Pi. Package and install it with LG's current webOS CLI:
+The Pi builds the installer and serves it for download. The Mac needs the `.ipk`, Node.js, and LG's webOS CLI.
+
+After running setup on the Pi, install the LG CLI there once to get `ares-package`. [LG CLI installation guide](https://webostv.developer.lge.com/develop/tools/cli-installation)
 
 ```bash
-ares-package ./webos -o ./packages
-ares-install -d <TV_DEVICE_NAME> ./packages/com.shadey216.reelradar_3.0.2_all.ipk
-ares-launch -d <TV_DEVICE_NAME> com.shadey216.reelradar
+npm install -g @webos-tools/cli
+npm run package:webos
 ```
 
-The launcher targets the fixed Pi address `192.168.0.25:8788`.
+The command packages the launcher with `REEL_PUBLIC_HOST` and `PORT`, or with `REEL_PUBLIC_URL` if set. It prints the download URL, which ends in `/downloads/reel-universe.ipk`. Open that URL on the Mac while Reel Universe is running on the Pi.
+
+### Register an LG TV on the Mac
+
+Install LG's webOS CLI on the Mac with the same `npm install -g @webos-tools/cli` command. Install the Developer Mode app on the TV, sign in with an LG Developer account, and enable Developer Mode. In Mac Terminal, add the TV to the CLI, replacing `192.168.0.100` with the TV's IP address and `my-lg` with the name you want to use.
+
+```bash
+ares-setup-device -a my-lg -i 'host=192.168.0.100' -i 'port=9922' -i 'username=prisoner'
+```
+
+Turn on **Key Server** in the TV's Developer Mode app. Run the command below on the Mac and enter the passphrase shown on the TV when Terminal prompts you. [LG Developer Mode guide](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app#connecting-tv-and-pc)
+
+```bash
+ares-novacom -d my-lg --getkey
+```
+
+Check the connection. When the CLI returns the TV's system information, the device is ready for `ares-install`.
+
+```bash
+ares-device --system-info -d my-lg
+```
+
+### Install the downloaded launcher
+
+Use the device name you registered. The same package works on both TVs.
+
+```bash
+ares-install -d my-lg ~/Downloads/reel-universe.ipk
+
+# Optionally launch it from the Mac
+ares-launch -d my-lg com.shadey216.reelradar
+```
+
+If the Pi's app address changes, run `npm run package:webos` again and install the newly downloaded package.
+
+Extend the TV's Developer Mode session before it expires. LG removes sideloaded apps when Developer Mode is disabled. [LG Developer Mode guide](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app#extending-developer-mode-time)

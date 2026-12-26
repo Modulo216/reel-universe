@@ -4,7 +4,6 @@ set -Eeuo pipefail
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 DEPLOY_HOST="${REEL_DEPLOY_HOST:-shadey216@192.168.0.25}"
 REMOTE_DIR="${REEL_DEPLOY_DIR:-/storage/apps/reel-universe}"
-HEALTH_URL="${REEL_HEALTH_URL:-http://${DEPLOY_HOST#*@}:8788/api/status}"
 SSH_OPTIONS=(-o BatchMode=yes -o ConnectTimeout=10)
 
 for command_name in rsync ssh curl; do
@@ -43,6 +42,7 @@ printf 'Transferring the new release to %s while Reel Universe is running...\n' 
 rsync -az --human-readable --itemize-changes -e "ssh ${SSH_OPTIONS[*]}" \
   --exclude '/.git' \
   --exclude '.DS_Store' \
+  --include '/.env.example' \
   --exclude '/.env' \
   --exclude '/.env.*' \
   --exclude '/node_modules' \
@@ -52,7 +52,8 @@ rsync -az --human-readable --itemize-changes -e "ssh ${SSH_OPTIONS[*]}" \
   "$PROJECT_DIR/" "$DEPLOY_HOST:$WORK_DIR/release/"
 
 printf 'Activating the staged release. The Pi logs the result in %s/activation.log.\n' "$WORK_DIR"
-ssh "${SSH_OPTIONS[@]}" "$DEPLOY_HOST" bash -s -- "$REMOTE_DIR" "$WORK_DIR" <<'REMOTE'
+activation_status=0
+activation_output=$(ssh "${SSH_OPTIONS[@]}" "$DEPLOY_HOST" bash -s -- "$REMOTE_DIR" "$WORK_DIR" <<'REMOTE'
 set -euo pipefail
 work_dir=$2
 # Keep running the activation and rollback locally if the Mac disconnects.
@@ -64,7 +65,16 @@ wait "$activation_pid" || result=$?
 cat "$work_dir/activation.log"
 exit "$result"
 REMOTE
+) || activation_status=$?
+printf '%s\n' "$activation_output"
+if ((activation_status != 0)); then exit "$activation_status"; fi
 
+service_port=$(sed -n 's/^REEL_DEPLOY_PORT=\([0-9][0-9]*\)$/\1/p' <<< "$activation_output")
+if [[ ! "$service_port" =~ ^[0-9]+$ ]]; then
+  printf 'The Pi activated the release without reporting its health-check port.\n' >&2
+  exit 1
+fi
+HEALTH_URL="${REEL_HEALTH_URL:-http://${DEPLOY_HOST#*@}:$service_port/api/status}"
 printf 'Verifying %s...\n' "$HEALTH_URL"
 curl -fsS --max-time 10 -- "$HEALTH_URL" >/dev/null
 

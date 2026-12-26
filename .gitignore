@@ -1,6 +1,7 @@
 # Reel Radar local runtime and private configuration
 run/
 *.ipk
+/packages/.webos-build-*/
 .DS_Store
 config/*
 !config/.gitkeep

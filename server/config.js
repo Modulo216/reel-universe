@@ -1,0 +1,93 @@
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseEnv } from 'node:util'
+
+export const PROJECT_ROOT = fileURLToPath(new URL('../', import.meta.url))
+export const CONFIG_FILE = 'config/reel.env'
+export const WEBOS_DOWNLOAD_PATH = '/downloads/reel-universe.ipk'
+export const WEBOS_PACKAGE_FILE = path.join(PROJECT_ROOT, 'packages', path.basename(WEBOS_DOWNLOAD_PATH))
+export const LEGACY_PUBLIC_HOST = '192.168.0.25'
+const LEGACY_STORAGE_UUID = '6729ebd2-3b51-4781-9a1e-1cf809336586'
+
+function readOptionalFile(file) {
+  try {
+    return readFileSync(file, 'utf8')
+  } catch (error) {
+    if (error.code === 'ENOENT') return ''
+    throw error
+  }
+}
+
+function httpUrl(value, key, { originOnly = false } = {}) {
+  const url = URL.canParse(value) ? new URL(value) : null
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hash ||
+      (originOnly && (url.pathname !== '/' || url.search))) {
+    throw new Error(`${key} must be an HTTP or HTTPS URL without credentials${originOnly ? ' or a path' : ''}.`)
+  }
+  return url
+}
+
+function containedBy(parent, child) {
+  const relative = path.relative(parent, child)
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
+}
+
+export function readConfig({ projectDir = PROJECT_ROOT, env = process.env } = {}) {
+  const configFile = path.resolve(projectDir, CONFIG_FILE)
+  const values = { ...parseEnv(readOptionalFile(configFile)), ...env }
+  const settingPath = (value, fallback) => path.resolve(projectDir, value || fallback)
+  const host = values.HOST || '0.0.0.0'
+  const port = Number(values.PORT || 8788)
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error('PORT must be a number from 1 to 65535.')
+
+  const storageRoot = settingPath(values.REEL_STORAGE_ROOT, '/storage')
+  const movieDir = settingPath(values.REEL_MOVIE_DIR, path.join(storageRoot, 'movies'))
+  const downloadDir = settingPath(values.REEL_DOWNLOAD_DIR, path.join(storageRoot, 'torrents/complete'))
+  if (!containedBy(storageRoot, movieDir) || !containedBy(storageRoot, downloadDir) ||
+      containedBy(movieDir, downloadDir) || containedBy(downloadDir, movieDir)) {
+    throw new Error('Movie and download folders must be separate directories under the storage mount.')
+  }
+
+  const publicHost = values.REEL_PUBLIC_HOST ?? LEGACY_PUBLIC_HOST
+  const publicAddress = values.REEL_PUBLIC_URL ?? (publicHost ? `http://${publicHost}:${port}` : '')
+  const publicUrl = publicAddress ? httpUrl(publicAddress, 'REEL_PUBLIC_URL', { originOnly: true }) : null
+  const healthHost = host === '0.0.0.0' ? '127.0.0.1' : host === '::' ? '::1' : host
+  const healthAddress = healthHost.includes(':') ? `[${healthHost}]` : healthHost
+  const healthUrl = new URL('/api/status', httpUrl(`http://${healthAddress}:${port}`, 'HOST', { originOnly: true }))
+  const plexApiUrl = httpUrl(values.PLEX_BASE_URL || 'http://127.0.0.1:32400', 'PLEX_BASE_URL', { originOnly: true })
+  const localPlex = ['127.0.0.1', 'localhost', '[::1]'].includes(plexApiUrl.hostname)
+  const plexPort = plexApiUrl.port ? `:${plexApiUrl.port}` : ''
+  const fallbackPlexPlayback = localPlex && publicUrl ? `${plexApiUrl.protocol}//${publicUrl.hostname}${plexPort}` : plexApiUrl.origin
+  const plexPlaybackUrl = httpUrl(values.PLEX_PLAYBACK_URL || fallbackPlexPlayback, 'PLEX_PLAYBACK_URL', { originOnly: true })
+  const threshold = (key, legacyFile, fallback) => {
+    const raw = values[key] ?? readOptionalFile(path.resolve(projectDir, 'config', legacyFile)).trim()
+    const number = raw === '' ? fallback : Number(raw)
+    return Number.isFinite(number) && number >= 0 ? number : fallback
+  }
+
+  return {
+    configFile,
+    host,
+    port,
+    publicUrl,
+    healthUrl,
+    storageRoot,
+    storageUuid: values.REEL_STORAGE_UUID ?? LEGACY_STORAGE_UUID,
+    movieDir,
+    downloadDir,
+    transmissionRpcUrl: httpUrl(values.TRANSMISSION_RPC_URL || 'http://127.0.0.1:9091/transmission/rpc', 'TRANSMISSION_RPC_URL'),
+    plexApiUrl,
+    plexPlaybackUrl,
+    feedConfigPath: settingPath(values.FEED_CONFIG_PATH, 'config/iptorrents-feed-url'),
+    plexTokenFile: settingPath(values.PLEX_TOKEN_FILE, path.join(homedir(), '.config/reel-relay/plex-token')),
+    tmdbTokenFile: settingPath(values.TMDB_TOKEN_FILE, 'config/tmdb-read-token'),
+    ssapCertFile: settingPath(values.LG_SSAP_CERT_FILE, 'server/lg-tv-ssap.pem'),
+    ffprobeBinary: values.FFPROBE_BINARY || '/usr/bin/ffprobe',
+    clearSeedDays: threshold('REEL_CLEAR_SEED_DAYS', 'reel-clear-seed-days', 14),
+    clearRatio: threshold('REEL_CLEAR_RATIO', 'reel-clear-ratio', 1),
+  }
+}
+
+export const config = readConfig()

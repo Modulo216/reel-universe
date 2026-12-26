@@ -813,7 +813,7 @@ onBeforeUnmount(() => {
             <span>!</span>
             <p>{{ removalWarning(removeConfirmTorrent) }}</p>
           </div>
-          <p class="modal-footnote"><strong>Promoted movie links under /storage/movies are preserved</strong> and remain available to Plex.</p>
+          <p class="modal-footnote"><strong>Promoted movie links are preserved</strong> and remain available to Plex.</p>
           <div class="modal-actions">
             <button class="secondary-button reel-control" data-modal-action data-remove-modal-action="cancel" :disabled="removing" @click="closeRemoveConfirmation">Cancel</button>
             <button class="danger-button reel-control" data-modal-action data-remove-modal-action="confirm" :disabled="removing" @click="removeTorrentData">

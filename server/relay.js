@@ -1,8 +1,8 @@
 import { link, lstat, mkdir, realpath, stat } from 'node:fs/promises'
 import { createHash, randomBytes } from 'node:crypto'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import path from 'node:path'
+import { config } from './config.js'
+import { findStorageMount } from './storage.js'
 import { verifyMediaFile } from './media-verification.js'
 import { findMovieSearchMatches, MOVIE_DIR } from './movie-library.js'
 import { resolvePlaybackDestination } from './playback-devices.js'
@@ -11,11 +11,7 @@ import {
   describeStorageIo, sampleStorageIo, summarizeTorrentActivity, TRANSMISSION_ACTIVITY_FIELDS,
 } from './transmission-diagnostics.js'
 
-const execFileAsync = promisify(execFile)
-const STORAGE_ROOT = '/storage'
-const EXPECTED_UUID = '6729ebd2-3b51-4781-9a1e-1cf809336586'
-const TORRENT_BASE = '/storage/torrents/complete'
-const TRANSMISSION_RPC = 'http://127.0.0.1:9091/transmission/rpc'
+const { storageRoot: STORAGE_ROOT, storageUuid: EXPECTED_UUID, downloadDir: TORRENT_BASE, transmissionRpcUrl } = config
 const MIN_VIDEO_SIZE = 300 * 1024 * 1024
 const VIDEO_EXTENSIONS = new Set(['.mkv', '.mp4', '.avi'])
 const CSRF_TOKEN = randomBytes(24).toString('base64url')
@@ -33,8 +29,8 @@ function configuredThreshold(value, fallback) {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback
 }
 
-const REEL_CLEAR_SEED_DAYS = configuredThreshold(process.env.REEL_CLEAR_SEED_DAYS, 14)
-const REEL_CLEAR_RATIO = configuredThreshold(process.env.REEL_CLEAR_RATIO, 1)
+const REEL_CLEAR_SEED_DAYS = config.clearSeedDays
+const REEL_CLEAR_RATIO = config.clearRatio
 
 let transmissionSessionId = ''
 let lastTorrentActivity = null
@@ -72,18 +68,8 @@ function sendJson(response, statusCode, payload) {
 }
 
 async function getMountState() {
-  try {
-    const { stdout } = await execFileAsync('/usr/bin/findmnt', ['-rn', '-M', STORAGE_ROOT, '-o', 'UUID,SOURCE'])
-    const [uuid = '', source = ''] = stdout.trim().split(/\s+/, 2)
-    return {
-      mounted: uuid === EXPECTED_UUID,
-      uuid: uuid || null,
-      source: source || null,
-      expectedUuid: EXPECTED_UUID,
-    }
-  } catch {
-    return { mounted: false, uuid: null, source: null, expectedUuid: EXPECTED_UUID }
-  }
+  const { uuid, source } = await findStorageMount(STORAGE_ROOT)
+  return { mounted: Boolean(EXPECTED_UUID && uuid === EXPECTED_UUID), uuid, source, expectedUuid: EXPECTED_UUID || null }
 }
 
 async function logTransmissionTimeout(method, startedAt, storageBefore) {
@@ -113,7 +99,7 @@ export async function transmissionRpc(method, args = {}) {
   let signal
   const request = () => {
     signal = AbortSignal.timeout(7_000)
-    return fetch(TRANSMISSION_RPC, {
+    return fetch(transmissionRpcUrl.href, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

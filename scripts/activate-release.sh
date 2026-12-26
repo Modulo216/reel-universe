@@ -7,8 +7,10 @@ PROJECT_DIR=$1
 WORK_DIR=$2
 RELEASE_DIR="$WORK_DIR/release"
 BACKUP_DIR="$WORK_DIR/previous"
-NODE_BINARY="${NODE_BINARY:-$HOME/.local/bin/node}"
-LOCAL_HEALTH_URL=http://127.0.0.1:8788/api/status
+# shellcheck source=scripts/resolve-node.sh
+source "$RELEASE_DIR/scripts/resolve-node.sh"
+service_port=$("$NODE_BINARY" "$RELEASE_DIR/scripts/runtime-config.js" port "$PROJECT_DIR")
+LOCAL_HEALTH_URL=$("$NODE_BINARY" "$RELEASE_DIR/scripts/runtime-config.js" health-url "$PROJECT_DIR")
 PHASE=preflight
 
 check_service_pid() {
@@ -87,7 +89,8 @@ fi
 release_entries=("$RELEASE_DIR"/*)
 for entry in "${release_entries[@]}"; do
   case "${entry##*/}" in
-    config|run|node_modules|packages|.git)
+    .env.example) ;;
+    config|run|node_modules|packages|.git|.env|.env.*)
       printf 'The staged release unexpectedly contains %s.\n' "${entry##*/}" >&2
       exit 1
       ;;
@@ -141,3 +144,4 @@ PHASE=starting
 "$PROJECT_DIR/scripts/start.sh" 9>&-
 curl -fsS --max-time 10 "$LOCAL_HEALTH_URL" >/dev/null
 printf 'Reel Universe passed its health check on the Pi. Previous files are in %s.\n' "$BACKUP_DIR"
+printf 'REEL_DEPLOY_PORT=%s\n' "$service_port"

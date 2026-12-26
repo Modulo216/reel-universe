@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
+import { config } from './config.js'
 
 const execFileAsync = promisify(execFile)
-const FFPROBE_BINARY = process.env.FFPROBE_BINARY || '/usr/bin/ffprobe'
+const FFPROBE_BINARY = config.ffprobeBinary
 const MAX_CONCURRENT_PROBES = 2
 const MAX_CACHE_ENTRIES = 250
 const REEL_VERIFIED_MAX_BYTES = 10 * 1024 ** 3

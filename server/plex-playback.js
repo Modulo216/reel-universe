@@ -1,15 +1,11 @@
 import { X509Certificate } from 'node:crypto'
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import path from 'node:path'
 import WebSocket from 'ws'
+import { config } from './config.js'
 import { playbackPairingFile } from './playback-devices.js'
 
-const SSAP_CERT_FILE = process.env.LG_SSAP_CERT_FILE || new URL('./lg-tv-ssap.pem', import.meta.url)
-const PLEX_BASE_URL = 'http://127.0.0.1:32400'
-const PLEX_TOKEN_FILE = process.env.PLEX_TOKEN_FILE || path.join(homedir(), '.config/reel-relay/plex-token')
+const { ssapCertFile: SSAP_CERT_FILE, plexApiUrl: PLEX_BASE_URL, plexTokenFile: PLEX_TOKEN_FILE, plexPlaybackUrl } = config
 const PLEX_CLIENT_ID = 'reel-universe'
-const PLEX_SERVER_ADDRESS = '192.168.0.25'
 const PLEX_COLD_READY_DELAY_MS = 10_000
 const PLEX_CLIENT_READY_ATTEMPTS = 15
 const PLEX_CLIENT_POLL_INTERVAL_MS = 1_000
@@ -352,7 +348,7 @@ async function plexMachineIdentifier(requestPlex, token) {
 export async function plexWebMovieUrl({ ratingKey }, { requestPlex = plexRequest } = {}) {
   const machineIdentifier = await plexMachineIdentifier(requestPlex)
   const key = encodeURIComponent(`/library/metadata/${ratingKey}`)
-  return `http://${PLEX_SERVER_ADDRESS}:32400/web/index.html#!/server/${encodeURIComponent(machineIdentifier)}/details?key=${key}`
+  return `${plexPlaybackUrl.origin}/web/index.html#!/server/${encodeURIComponent(machineIdentifier)}/details?key=${key}`
 }
 
 async function runPlayback({ ratingKey, mediaIndex, offset = 0 }, tv, {
@@ -393,9 +389,9 @@ async function runPlayback({ ratingKey, mediaIndex, offset = 0 }, tv, {
       key,
       machineIdentifier,
       mediaIndex,
-      address: PLEX_SERVER_ADDRESS,
-      port: 32400,
-      protocol: 'http',
+      address: plexPlaybackUrl.hostname,
+      port: Number(plexPlaybackUrl.port || (plexPlaybackUrl.protocol === 'https:' ? 443 : 80)),
+      protocol: plexPlaybackUrl.protocol.slice(0, -1),
       containerKey: `/playQueues/${queueId}`,
       offset,
     },

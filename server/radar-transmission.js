@@ -1,7 +1,7 @@
 import { transmissionRpc } from './relay.js'
 import { findMovieLibraryMatches } from './movie-library.js'
+import { config } from './config.js'
 
-const DOWNLOAD_DIR = '/storage/torrents/complete'
 const MAX_TORRENT_BYTES = 10 * 1024 * 1024
 const ALLOWED_HOSTS = new Set(['iptorrents.com', 'www.iptorrents.com'])
 
@@ -66,7 +66,7 @@ export async function addRadarTorrent(source, {
   const metainfo = await downloadTorrentMetainfo(source.sourceUrl, { fetchImpl })
   const result = await rpc('torrent-add', {
     metainfo,
-    'download-dir': DOWNLOAD_DIR,
+    'download-dir': config.downloadDir,
     paused: false,
   })
 

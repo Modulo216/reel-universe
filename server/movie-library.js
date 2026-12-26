@@ -1,7 +1,8 @@
 import { readdir } from 'node:fs/promises'
 import path from 'node:path'
+import { config } from './config.js'
 
-export const MOVIE_DIR = '/storage/movies'
+export const MOVIE_DIR = config.movieDir
 
 const VIDEO_EXTENSIONS = new Set(['.avi', '.m2ts', '.m4v', '.mkv', '.mov', '.mp4', '.mpeg', '.mpg', '.ts', '.webm', '.wmv'])
 const EXTRA_DIR = /^(?:behind the scenes|deleted scenes|extras|featurettes|interviews|samples?|shorts|trailers?)$/i

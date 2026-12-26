@@ -2,8 +2,9 @@
 set -Eeuo pipefail
 
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-CONFIG_DIR="$PROJECT_DIR/config"
-CONFIG_FILE="$CONFIG_DIR/iptorrents-feed-url"
+# shellcheck source=scripts/resolve-node.sh
+source "$PROJECT_DIR/scripts/resolve-node.sh"
+CONFIG_FILE=$("$NODE_BINARY" "$PROJECT_DIR/scripts/runtime-config.js" feed-path)
 
 printf 'Paste the IPTorrents Recommended download RSS URL.\n'
 IFS= read -r -s feed_url
@@ -15,7 +16,7 @@ if [[ "$feed_url" != https://iptorrents.com/t.rss\?* && "$feed_url" != https://w
 fi
 
 umask 077
-mkdir -p "$CONFIG_DIR"
+mkdir -p -- "$(dirname -- "$CONFIG_FILE")"
 printf '%s\n' "$feed_url" > "$CONFIG_FILE"
 chmod 600 "$CONFIG_FILE"
 printf 'Private feed configuration installed at %s.\n' "$CONFIG_FILE"

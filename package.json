@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
+    "setup": "node scripts/setup.js",
+    "package:webos": "node scripts/setup.js --webos-package",
     "start": "node server/index.js",
     "test": "node --test",
     "check": "node --check server/index.js && node --check server/av-fit.js && node --check server/feed.js && node --check server/media-verification.js && node --check server/playback-devices.js && node --check server/plex-playback.js && node --check server/relay.js && node --check server/radar-transmission.js && node --test && vite build",

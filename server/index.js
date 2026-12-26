@@ -3,18 +3,15 @@ import { readFile, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { rankAvFitResults } from './av-fit.js'
 import { buildFeedUrl, parseRssFeed, validateRecommendedFeedUrl } from './feed.js'
+import { config, PROJECT_ROOT, WEBOS_DOWNLOAD_PATH, WEBOS_PACKAGE_FILE } from './config.js'
 import { createRadarPosterLookup, radarPosterIdentity, readTmdbToken } from './radar-posters.js'
 import { addRadarTorrent } from './radar-transmission.js'
 import { getRadarLibraryMatches, handleRelayApi, startAutoPromotion } from './relay.js'
 
-const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DIST_DIR = path.join(PROJECT_ROOT, 'dist')
-const CONFIG_PATH = process.env.FEED_CONFIG_PATH || path.join(PROJECT_ROOT, 'config', 'iptorrents-feed-url')
-const HOST = process.env.HOST || '0.0.0.0'
-const PORT = Number(process.env.PORT || 8788)
+const { feedConfigPath: CONFIG_PATH, host: HOST, port: PORT } = config
 const UPSTREAM_TIMEOUT_MS = 15_000
 const MAX_FEED_BYTES = 2 * 1024 * 1024
 const CACHE_TTL_MS = 60_000
@@ -242,6 +239,23 @@ async function serveStatic(request, response, pathname) {
   }
 }
 
+async function serveWebOsPackage(request, response) {
+  const body = await readFile(WEBOS_PACKAGE_FILE).catch((error) => {
+    if (error.code === 'ENOENT') return null
+    throw error
+  })
+  if (!body) return sendJson(response, 404, { error: 'Build the webOS launcher on the Pi with npm run package:webos.' })
+
+  setSecurityHeaders(response)
+  response.writeHead(200, {
+    'Content-Type': 'application/octet-stream',
+    'Content-Disposition': `attachment; filename="${path.basename(WEBOS_PACKAGE_FILE)}"`,
+    'Content-Length': body.length,
+    'Cache-Control': 'no-store',
+  })
+  response.end(request.method === 'HEAD' ? undefined : body)
+}
+
 async function handleRequest(request, response) {
   if (!isPrivateClient(request.socket.remoteAddress)) {
     sendJson(response, 403, { error: 'Reel Universe is available only on the local network.' })
@@ -256,6 +270,10 @@ async function handleRequest(request, response) {
   }
 
   try {
+    if (url.pathname === WEBOS_DOWNLOAD_PATH && (request.method === 'GET' || request.method === 'HEAD')) {
+      return await serveWebOsPackage(request, response)
+    }
+
     if (url.pathname.startsWith('/api/relay/') || url.pathname === '/api/library' || url.pathname.startsWith('/api/library/')) {
       setSecurityHeaders(response)
       await handleRelayApi(request, response, url)

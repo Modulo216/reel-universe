@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { CONFIG_FILE, readConfig } from '../server/config.js'
+import { checkHardLinks, createSetupConfig, plexLibraryAccessible } from '../scripts/setup.js'
+
+async function workspace(t) {
+  const directory = await mkdtemp(path.join(await realpath(tmpdir()), 'reel-setup-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  return directory
+}
+
+test('fresh setup records the mounted drive and honors one port for local health and the launcher', async (t) => {
+  const projectDir = await workspace(t)
+  const storage = path.join(projectDir, 'external drive')
+  const env = { PORT: '8881', REEL_STORAGE_ROOT: storage, TRANSMISSION_RPC_URL: 'http://127.0.0.1:9092/transmission/rpc' }
+  const created = await createSetupConfig({
+    projectDir, env, lanAddress: () => '192.168.1.70',
+    findMount: async (root) => {
+      assert.equal(root, storage)
+      return { uuid: 'fixture-drive' }
+    },
+  })
+  assert.equal(created, true)
+  const settings = readConfig({ projectDir, env: {} })
+  assert.equal((await stat(path.join(projectDir, CONFIG_FILE))).mode & 0o777, 0o600)
+  assert.equal(settings.storageUuid, 'fixture-drive')
+  assert.equal(settings.movieDir, path.join(storage, 'movies'))
+  assert.equal(settings.downloadDir, path.join(storage, 'torrents/complete'))
+  assert.equal(settings.publicUrl.origin, 'http://192.168.1.70:8881')
+  assert.equal(settings.healthUrl.href, 'http://127.0.0.1:8881/api/status')
+  assert.equal(settings.plexPlaybackUrl.origin, 'http://192.168.1.70:32400')
+  assert.equal(settings.transmissionRpcUrl.port, '9092')
+  assert.equal(settings.plexTokenFile, path.join(projectDir, 'config/plex-token'))
+  assert.equal(readConfig({ projectDir, env: { PORT: '9999' } }).publicUrl.port, '9999')
+})
+
+test('setup preserves an existing installation’s credentials, thresholds and edited settings', async (t) => {
+  const projectDir = await workspace(t)
+  const original = readConfig({ projectDir, env: {} })
+  const legacy = new Map([
+    ['config/iptorrents-feed-url', 'fixture-private-feed'],
+    ['config/tmdb-read-token', 'fixture-private-token'],
+    ['config/playback-tvs.json', '[{"id":"c4"}]'],
+    ['config/playback-c4.key', 'fixture-private-key'],
+    ['config/reel-clear-seed-days', '21'],
+    ['config/reel-clear-ratio', '1.5'],
+  ])
+  await mkdir(path.join(projectDir, 'config'))
+  for (const [file, content] of legacy) await writeFile(path.join(projectDir, file), content, { mode: 0o600 })
+  const noMountProbe = () => assert.fail('An existing installation must preserve its configured drive')
+  assert.equal(await createSetupConfig({ projectDir, env: {}, findMount: noMountProbe }), true)
+  const upgraded = readConfig({ projectDir, env: {} })
+  assert.equal(upgraded.storageUuid, original.storageUuid)
+  assert.equal(upgraded.publicUrl.origin, original.publicUrl.origin)
+  assert.equal(upgraded.plexTokenFile, original.plexTokenFile)
+  assert.equal(upgraded.clearSeedDays, 21)
+  assert.equal(upgraded.clearRatio, 1.5)
+
+  const localConfig = path.join(projectDir, CONFIG_FILE)
+  const editedConfig = '# Local preferences\nPORT=8888\nREEL_CLEAR_RATIO=2\n'
+  await writeFile(localConfig, editedConfig)
+  assert.equal(await createSetupConfig({ projectDir, env: { PORT: '9999' }, findMount: noMountProbe }), false)
+  assert.equal(await readFile(localConfig, 'utf8'), editedConfig)
+  assert.equal(readConfig({ projectDir, env: {} }).clearRatio, 2)
+  for (const [file, content] of legacy) {
+    const filename = path.join(projectDir, file)
+    assert.equal(await readFile(filename, 'utf8'), content)
+    assert.equal((await stat(filename)).mode & 0o777, 0o600)
+  }
+})
+
+test('setup leaves unmounted fresh storage untrusted, even when the feed is already present', async (t) => {
+  const projectDir = await workspace(t)
+  await mkdir(path.join(projectDir, 'config'))
+  await writeFile(path.join(projectDir, 'config/iptorrents-feed-url'), 'fixture-private-feed', { mode: 0o600 })
+  await createSetupConfig({ projectDir, env: {}, lanAddress: () => '', findMount: async () => ({ uuid: null }) })
+  const settings = readConfig({ projectDir, env: {} })
+  assert.equal(settings.storageUuid, '')
+  assert.equal(settings.publicUrl, null)
+})
+
+test('the setup hard-link probe removes its temporary files', async (t) => {
+  const directory = await workspace(t)
+  const downloads = path.join(directory, 'downloads')
+  const movies = path.join(directory, 'movies')
+  await Promise.all([mkdir(downloads), mkdir(movies)])
+  await checkHardLinks(downloads, movies)
+  assert.deepEqual(await readdir(downloads), [])
+  assert.deepEqual(await readdir(movies), [])
+  assert.throws(() => readConfig({ projectDir: directory, env: {
+    REEL_STORAGE_ROOT: directory, REEL_MOVIE_DIR: movies, REEL_DOWNLOAD_DIR: path.join(movies, 'nested'),
+  } }), /separate directories/)
+})
+
+test('setup rejects a bad Plex token even when the public identity endpoint responds', async (t) => {
+  const projectDir = await workspace(t)
+  const plexTokenFile = path.join(projectDir, 'plex-token')
+  const server = createServer((request, response) => {
+    const authorized = request.url === '/library/sections' && request.headers['x-plex-token'] === 'valid-fixture-token'
+    response.writeHead(request.url === '/identity' || authorized ? 200 : 401).end()
+  })
+  server.listen(0, '127.0.0.1')
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  await once(server, 'listening')
+  const settings = { plexTokenFile, plexApiUrl: `http://127.0.0.1:${server.address().port}` }
+
+  await writeFile(plexTokenFile, 'valid-fixture-token\n', { mode: 0o600 })
+  assert.equal(await plexLibraryAccessible(settings), true)
+  await writeFile(plexTokenFile, 'invalid-fixture-token\n')
+  assert.equal(await plexLibraryAccessible(settings), false)
+})

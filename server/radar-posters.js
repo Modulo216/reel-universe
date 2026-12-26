@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { config } from './config.js'
 import { normalizeTitle } from './movie-library.js'
 import { comparableTitle, parseTitle, sameTitle } from './search-relevance.js'
 
-const TMDB_TOKEN_FILE = process.env.TMDB_TOKEN_FILE || new URL('../config/tmdb-read-token', import.meta.url)
+const TMDB_TOKEN_FILE = config.tmdbTokenFile
 const MAX_POSTER_BYTES = 512 * 1024
 const MAX_CACHED_POSTERS = 80
 const MAX_ACTIVE_LOOKUPS = 3
