@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { config } from './config.js'
+import { config } from './config.ts'
 import { normalizeTitle } from './movie-library.js'
 import { comparableTitle, parseTitle, sameTitle } from './search-relevance.js'
 

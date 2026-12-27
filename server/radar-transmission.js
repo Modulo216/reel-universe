@@ -1,6 +1,6 @@
 import { transmissionRpc } from './relay.js'
 import { findMovieLibraryMatches } from './movie-library.js'
-import { config } from './config.js'
+import { config } from './config.ts'
 
 const MAX_TORRENT_BYTES = 10 * 1024 * 1024
 const ALLOWED_HOSTS = new Set(['iptorrents.com', 'www.iptorrents.com'])

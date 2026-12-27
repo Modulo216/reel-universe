@@ -1,6 +1,6 @@
 import { readdir } from 'node:fs/promises'
 import path from 'node:path'
-import { config } from './config.js'
+import { config } from './config.ts'
 
 export const MOVIE_DIR = config.movieDir
 

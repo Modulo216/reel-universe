@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'vitest'
-import { CONFIG_FILE, readConfig } from '../server/config.js'
+import { CONFIG_FILE, readConfig } from '../server/config.ts'
 import { checkHardLinks, checkPlexLibrary, createSetupConfig } from '../scripts/setup.js'
 import { registerPlaybackTvs } from '../scripts/setup-tv.js'
 
@@ -133,6 +133,12 @@ test('setup preserves an existing installation’s credentials, thresholds and e
   assert.equal(await createSetupConfig({ projectDir, env: { PORT: '9999' }, findMount: noMountProbe }), false)
   assert.equal(await readFile(localConfig, 'utf8'), editedConfig)
   assert.equal(readConfig({ projectDir, env: {} }).clearRatio, 2)
+  const overrides = readConfig({ projectDir, env: {
+    PORT: '', REEL_CLEAR_RATIO: '-1', REEL_CLEAR_SEED_DAYS: '', UNRELATED_SETTING: 'ignored',
+  } })
+  assert.equal(overrides.port, 8788)
+  assert.equal(overrides.clearRatio, 1)
+  assert.equal(overrides.clearSeedDays, 14)
   for (const [file, content] of legacy) {
     const filename = path.join(projectDir, file)
     assert.equal(await readFile(filename, 'utf8'), content)
@@ -148,6 +154,21 @@ test('setup leaves unmounted fresh storage untrusted, even when the feed is alre
   const settings = readConfig({ projectDir, env: {} })
   assert.equal(settings.storageUuid, '')
   assert.equal(settings.publicUrl, null)
+})
+
+test('configuration errors identify the setting without echoing private values', async (t) => {
+  const projectDir = await workspace(t)
+  for (const port of ['invalid-fixture-value', '0', '65536', '8788.5']) {
+    assert.throws(() => readConfig({ projectDir, env: { PORT: port } }), {
+      message: 'PORT must be a number from 1 to 65535.',
+    })
+  }
+  assert.throws(() => readConfig({ projectDir, env: {
+    TRANSMISSION_RPC_URL: 'http://fixture-user:fixture-password@127.0.0.1:9091/transmission/rpc',
+  } }), { message: 'TRANSMISSION_RPC_URL must be an HTTP or HTTPS URL without credentials.' })
+  assert.throws(() => readConfig({ projectDir, env: {
+    PLEX_BASE_URL: 'https://plex.example.invalid/library?token=fixture-private-token',
+  } }), { message: 'PLEX_BASE_URL must be an HTTP or HTTPS URL without credentials or a path.' })
 })
 
 test('the setup hard-link probe removes its temporary files', async (t) => {

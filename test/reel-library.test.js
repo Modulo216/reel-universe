@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'vitest'
-import { config } from '../server/config.js'
+import { config } from '../server/config.ts'
 import { fetchPlexPoster } from '../server/plex-playback.js'
 import { getLibraryItems, getRadarLibraryMatches, indexPlexMedia, resolveRadarMoviePlayback } from '../server/relay.js'
 

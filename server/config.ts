@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import manifest from '../package.json' with { type: 'json' }
+import { clearanceThresholdSchema, configEnvSchema, httpEndpointSchema, httpOriginSchema } from './schemas/config.ts'
 
 export const APP_VERSION = manifest.version
 export const PROJECT_ROOT = fileURLToPath(new URL('../', import.meta.url))
@@ -12,36 +13,40 @@ export const WEBOS_DOWNLOAD_PATH = '/downloads/reel-universe.ipk'
 export const WEBOS_PACKAGE_FILE = path.join(PROJECT_ROOT, 'packages', path.basename(WEBOS_DOWNLOAD_PATH))
 export const DEFAULT_PLEX_TOKEN_FILE = 'config/plex-token'
 
-function readOptionalFile(file) {
+function readOptionalFile(file: string) {
   try {
     return readFileSync(file, 'utf8')
   } catch (error) {
-    if (error.code === 'ENOENT') return ''
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return ''
     throw error
   }
 }
 
-function httpUrl(value, key, { originOnly = false } = {}) {
-  const url = URL.canParse(value) ? new URL(value) : null
-  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hash ||
-      (originOnly && (url.pathname !== '/' || url.search))) {
+function httpUrl(value: string, key: string, { originOnly = false } = {}) {
+  const result = (originOnly ? httpOriginSchema : httpEndpointSchema).safeParse(value)
+  if (!result.success) {
     throw new Error(`${key} must be an HTTP or HTTPS URL without credentials${originOnly ? ' or a path' : ''}.`)
   }
-  return url
+  return result.data
 }
 
-function containedBy(parent, child) {
+function containedBy(parent: string, child: string) {
   const relative = path.relative(parent, child)
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
 }
 
 export function readConfig({ projectDir = PROJECT_ROOT, env = process.env } = {}) {
   const configFile = path.resolve(projectDir, CONFIG_FILE)
-  const values = { ...parseEnv(readOptionalFile(configFile)), ...env }
-  const settingPath = (value, fallback) => path.resolve(projectDir, value || fallback)
+  const settings = configEnvSchema.safeParse({ ...parseEnv(readOptionalFile(configFile)), ...env })
+  if (!settings.success) {
+    const key = settings.error.issues[0]?.path[0]
+    if (key === 'PORT') throw new Error('PORT must be a number from 1 to 65535.')
+    throw new Error(`${String(key)} must be a string.`)
+  }
+  const values = settings.data
+  const settingPath = (value: string | undefined, fallback: string) => path.resolve(projectDir, value || fallback)
   const host = values.HOST || '0.0.0.0'
-  const port = Number(values.PORT || 8788)
-  if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error('PORT must be a number from 1 to 65535.')
+  const port = values.PORT ?? 8788
 
   const storageRoot = settingPath(values.REEL_STORAGE_ROOT, '/storage')
   const movieDir = settingPath(values.REEL_MOVIE_DIR, path.join(storageRoot, 'movies'))
@@ -64,10 +69,11 @@ export function readConfig({ projectDir = PROJECT_ROOT, env = process.env } = {}
   const plexPlaybackUrl = httpUrl(values.PLEX_PLAYBACK_URL || fallbackPlexPlayback, 'PLEX_PLAYBACK_URL', { originOnly: true })
   const legacyPlexTokenFile = path.join(homedir(), '.config/reel-relay/plex-token')
   const useLegacyPlexToken = !existsSync(path.resolve(projectDir, DEFAULT_PLEX_TOKEN_FILE)) && existsSync(legacyPlexTokenFile)
-  const threshold = (key, legacyFile, fallback) => {
+  const threshold = (key: 'REEL_CLEAR_SEED_DAYS' | 'REEL_CLEAR_RATIO', legacyFile: string, fallback: number) => {
     const raw = values[key] ?? readOptionalFile(path.resolve(projectDir, 'config', legacyFile)).trim()
-    const number = raw === '' ? fallback : Number(raw)
-    return Number.isFinite(number) && number >= 0 ? number : fallback
+    if (raw === '') return fallback
+    const result = clearanceThresholdSchema.safeParse(raw)
+    return result.success ? result.data : fallback
   }
 
   return {

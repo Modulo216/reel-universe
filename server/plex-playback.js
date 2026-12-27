@@ -2,7 +2,7 @@ import { X509Certificate } from 'node:crypto'
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import WebSocket from 'ws'
-import { APP_VERSION, config } from './config.js'
+import { APP_VERSION, config } from './config.ts'
 import { playbackPairingFile } from './playback-devices.js'
 
 const { ssapCertFile: SSAP_CERT_FILE, plexApiUrl: PLEX_BASE_URL, plexTokenFile: PLEX_TOKEN_FILE, plexPlaybackUrl } = config

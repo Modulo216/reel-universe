@@ -11,8 +11,6 @@ BACKUP_DIR="$WORK_DIR/previous"
 source "$RELEASE_DIR/scripts/resolve-node.sh"
 # shellcheck source=scripts/service-pid.sh
 source "$RELEASE_DIR/scripts/service-pid.sh"
-service_port=$("$NODE_BINARY" "$RELEASE_DIR/scripts/runtime-config.js" port "$PROJECT_DIR")
-LOCAL_HEALTH_URL=$("$NODE_BINARY" "$RELEASE_DIR/scripts/runtime-config.js" health-url "$PROJECT_DIR")
 PHASE=preflight
 
 check_service_pid() {
@@ -126,7 +124,11 @@ for (const name of Object.keys(dependencies || {})) {
   }
 }
 NODE
-for file in "$RELEASE_DIR"/server/*.{js,ts}; do "$NODE_BINARY" --check "$file"; done
+for file in "$RELEASE_DIR"/server/*.{js,ts} "$RELEASE_DIR"/server/schemas/*.ts; do
+  "$NODE_BINARY" --check "$file"
+done
+service_port=$("$NODE_BINARY" "$RELEASE_DIR/scripts/runtime-config.js" port "$PROJECT_DIR")
+LOCAL_HEALTH_URL=$("$NODE_BINARY" "$RELEASE_DIR/scripts/runtime-config.js" health-url "$PROJECT_DIR")
 
 # Keep immutable assets that an already-open page may still request.
 if [[ -d "$PROJECT_DIR/dist/assets" && -d "$RELEASE_DIR/dist/assets" ]]; then

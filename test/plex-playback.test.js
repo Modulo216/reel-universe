@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { config } from '../server/config.js'
+import { config } from '../server/config.ts'
 import { findPlexApp, playInPlex, plexRequest, plexWebMovieUrl } from '../server/plex-playback.js'
 
 const livingRoom = { id: 'living-room', address: '192.0.2.213', plexClientId: 'plex-living-room' }

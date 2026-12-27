@@ -4,6 +4,7 @@
 
 - `src/views/` contains Radar, Relay, and Library. Put shared Vue components in `src/components/` and view styles in `src/styles/`.
 - `server/` contains the Node HTTP API and integrations with Transmission, Plex, ffprobe, and TMDB. `scripts/` handles setup, service management, and deployment.
+- Keep Zod schemas in `server/schemas/` by integration or input. Callers handle I/O, defaults, and error messages.
 - `test/` contains Vitest suites. `assets/` holds shared artwork, `docs/screenshots/` holds README screenshots, and `webos/` contains the optional LG launcher and its icons.
 
 ## Development Commands

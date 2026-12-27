@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { config } from '../server/config.js'
+import { config } from '../server/config.ts'
 import { addRadarTorrent } from '../server/radar-transmission.js'
 
 const source = {

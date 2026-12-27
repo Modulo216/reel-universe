@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
-import { config } from './config.js'
+import { config } from './config.ts'
 
 const execFileAsync = promisify(execFile)
 const FFPROBE_BINARY = config.ffprobeBinary

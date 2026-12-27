@@ -12,6 +12,7 @@ Temporary tracker for `feature/typescript-migration`, based on `v4.1.0` (`774a19
 - Start with Node.js 24's native TypeScript support for server and CLI files. Prove it with the first batch. Use explicit relative file extensions, `import type`, and a strict Node configuration with `NodeNext`, `noEmit`, `allowImportingTsExtensions`, `verbatimModuleSyntax`, and `erasableSyntaxOnly`. [Node.js TypeScript support](https://nodejs.org/download/release/v24.14.0/docs/api/typescript.html)
 - Add a separate browser configuration and use `vue-tsc` to check Vue components. Vite still builds the frontend for `chrome68`. Keep the Node and browser environments separate so server dependencies and credentials stay on the server. [Vue TypeScript guide](https://vuejs.org/guide/typescript/overview)
 - Keep JavaScript imports working during the transition. Use TypeScript for internal contracts and Zod at boundaries that receive untrusted data. Infer types from schemas where they describe the same data. Allow extra fields and model legitimate omissions in upstream responses. Preserve the existing error messages, fallbacks, and HTTP statuses where possible. [Zod](https://zod.dev/)
+- Organize server-side Zod definitions by integration or input in `server/schemas/`. Keep I/O, fallback decisions, and error handling in the modules that use the schemas.
 - Run the affected Vitest files and `npm run check` after each batch. When a box is complete, add the commit or check-run link and a short verification note below it. Record any behavior change separately so reviewers can distinguish it from the migration.
 
 ## 1. Toolchain and pilot
@@ -23,8 +24,10 @@ Verification on Node.js 24.23.0. A clean `npm ci` and `npm run check` passed bot
 
 ## 2. Configuration and storage
 
-- [ ] Convert `server/config.js` and `server/storage.js`. Add Zod as a runtime dependency when the first schema ships. Validate the settings Reel Universe consumes, keep shell overrides and legacy credential paths working, and preserve the storage UUID and contained-path checks. Validate the relevant fields from `findmnt` while keeping the unmounted-storage fallback.
-- [ ] Run `test/setup.test.js` with fresh and existing config fixtures. Check that setup still uses `config/reel.env.example`, preserves the private files, and gives actionable errors without logging credential values.
+- [x] Converted `server/config.ts` and `server/storage.ts` and added Zod 4.6.7 as a runtime dependency. The definitions in `server/schemas/` validate known settings and the first `findmnt` result. Shell overrides, legacy paths, clearance defaults, and storage safety checks retain their behavior.
+- [x] Verified fresh and existing setup against fixtures. Setup used `config/reel.env.example`, preserved existing config and private files, and identified invalid settings without echoing their values. The storage tests cover valid mounts, nullable fields, malformed output, and an unavailable `findmnt`.
+
+Verification on Node.js 24.23.0. `npm run check` passed both type checks, all 97 tests across 17 files, and the Vite build. After a runtime-only `npm ci --omit=dev`, native setup and `setup -- --check` passed against local Transmission, Plex, and mount fixtures. The staged preflight reports a missing Zod installation before loading configuration or stopping the service. ShellCheck passed for the activation script. Install Zod from the lockfile on the server before deploying this batch.
 
 ## 3. Radar discovery
 

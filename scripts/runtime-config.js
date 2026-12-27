@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { PROJECT_ROOT, readConfig } from '../server/config.js'
+import { PROJECT_ROOT, readConfig } from '../server/config.ts'
 
 async function report(action, projectDir) {
   const settings = readConfig({ projectDir })

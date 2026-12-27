@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { config } from './server/config.js'
+import { config } from './server/config.ts'
 
 export default defineConfig({
   plugins: [vue()],
