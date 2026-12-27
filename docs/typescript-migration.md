@@ -1,0 +1,67 @@
+# TypeScript and Zod migration
+
+Temporary tracker for `feature/typescript-migration`, based on `v4.1.0` (`774a19a`). Develop and review the migration on this branch, then merge through a pull request to `main`. Delete this tracker from the branch before merging.
+
+## Baseline
+
+- [x] Confirm the JavaScript baseline. On Node.js 24.23.0, `npm run check` passed all 94 tests across 15 files and built the frontend with Vite.
+- [ ] Recheck the baseline when implementation starts if the branch has moved. Record the commit and any differences here.
+
+## Approach
+
+- Start with Node.js 24's native TypeScript support for server and CLI files. Prove it with the first batch. Use explicit relative file extensions, `import type`, and a strict Node configuration with `NodeNext`, `noEmit`, `allowImportingTsExtensions`, `verbatimModuleSyntax`, and `erasableSyntaxOnly`. [Node.js TypeScript support](https://nodejs.org/download/release/v24.14.0/docs/api/typescript.html)
+- Add a separate browser configuration and use `vue-tsc` to check Vue components. Vite still builds the frontend for `chrome68`. Keep the Node and browser environments separate so server dependencies and credentials stay on the server. [Vue TypeScript guide](https://vuejs.org/guide/typescript/overview)
+- Keep JavaScript imports working during the transition. Use TypeScript for internal contracts and Zod at boundaries that receive untrusted data. Infer types from schemas where they describe the same data. Allow extra fields and model legitimate omissions in upstream responses. Preserve the existing error messages, fallbacks, and HTTP statuses where possible. [Zod](https://zod.dev/)
+- Run the affected Vitest files and `npm run check` after each batch. When a box is complete, add the commit or check-run link and a short verification note below it. Record any behavior change separately so reviewers can distinguish it from the migration.
+
+## 1. Toolchain and pilot
+
+- [ ] Add TypeScript, Node type definitions, and `vue-tsc` as development dependencies. Add `npm run typecheck` to `npm run check` so the existing GitHub workflow runs it on the pull request.
+- [ ] Pilot a small server module and a browser helper, such as `server/transmission-diagnostics.js` and `src/relay-downloads.js`. Let Vitest discover both `.test.js` and `.test.ts` files while tests move over. Run one server module directly with Node 24 to verify the runtime path alongside the Vitest and Vite paths.
+
+## 2. Configuration and storage
+
+- [ ] Convert `server/config.js` and `server/storage.js`. Add Zod as a runtime dependency when the first schema ships. Validate the settings Reel Universe consumes, keep shell overrides and legacy credential paths working, and preserve the storage UUID and contained-path checks. Validate the relevant fields from `findmnt` while keeping the unmounted-storage fallback.
+- [ ] Run `test/setup.test.js` with fresh and existing config fixtures. Check that setup still uses `config/reel.env.example`, preserves the private files, and gives actionable errors without logging credential values.
+
+## 3. Radar discovery
+
+- [ ] Convert `server/feed.js`, `server/search-relevance.js`, `server/av-fit.js`, and `server/movie-library.js` in small commits. Verify Recommended feed order, title and year ranking, Reel Certified picks, and duplicate matching with the existing fixtures.
+- [ ] Convert `server/radar-posters.js` separately. Validate the TMDB response fields used for title, year, and artwork selection. Keep the existing missing-art fallback, shared poster fetches, and rate-limit behavior.
+
+## 4. Transmission and Relay reads
+
+- [ ] Define typed request and response shapes for the Transmission RPC methods Reel Universe uses. Validate the response envelope and fields each caller needs while preserving the session-ID handshake and timeout diagnostics. Convert the Radar-to-Transmission handoff after the shared RPC types are available.
+- [ ] Type Relay's status, torrent summaries, active downloads, and clearance state. Work through `server/relay.js` a section at a time. Keep progress updates independent of the completed-torrent scan, and verify that incomplete downloads and promoted torrents still land in the correct sections.
+
+## 5. Media verification and promotion
+
+- [ ] Convert `server/media-verification.js`. Validate the parts of the ffprobe payload used for playback and verification, including optional stream metadata. Confirm that the default audio track, timeout retries, and cached probe results behave as before.
+- [ ] Type Relay's hard-link promotion and file states. Use the filesystem fixtures to verify link handling, concurrent promotion, and the transition from completed download to promoted and waiting for Plex sync.
+
+## 6. Plex playback and TV discovery
+
+- [ ] Convert `server/plex-playback.js` and type the Plex client, library, queue, and poster data actually used, along with the LG launch and pairing messages. Verify browser links, poster proxy behavior, warm and cold startup, and the client lookup retry window.
+- [ ] Convert `server/playback-devices.js` and validate saved TV entries and the input used for discovery. Confirm that an existing `playback-tvs.json` and pairing keys still work, and that a DHCP address change keeps playback on the right TV. Scope setup CLI entrypoint changes to Batch 9.
+
+## 7. HTTP requests and public API types
+
+- [ ] Validate mutation bodies at the server boundary one route at a time. Start with Relay removal and promotion, then cover Library playback and Radar handoff. Keep the LAN, origin, CSRF, mount, and path checks in place. Verify that a malformed request reaches neither Transmission nor a file mutation.
+- [ ] Define the public response types Radar, Relay, and Library consume. Keep secret-bearing server fields out of the public types and responses. Use type-only imports for shared contracts and finish typing the HTTP handlers before the entrypoint cutover.
+
+## 8. Vue frontend
+
+- [ ] Convert the shared components, `src/main.js`, and navigation and playback helpers. Type component props and events and update the `index.html` entrypoint when `src/main.ts` is ready.
+- [ ] Convert Radar, Relay, and Library in separate commits using `<script setup lang="ts">` and the public API types. Check the browser interactions for each view and preserve focus movement, refresh behavior, and playback destination selection on webOS.
+
+## 9. Server and CLI cutover
+
+- [ ] Rename the server and CLI entrypoints when their imports are ready. Update `package.json`, `vite.config.js` or its replacement, and the shell references in `start.sh`, `service-pid.sh`, `deploy.sh`, and `activate-release.sh` in the same batch as the corresponding rename. Keep Bash and the webOS launcher template in their native formats.
+- [ ] During the cutover, recognize both exact `server/index.js` and `server/index.ts` process paths so activation can stop the current JavaScript release and recover from a failed TypeScript release. Test PID matching, stop/start, health checks, and rollback from the staged TypeScript release to `v4.1.0` on Linux.
+- [ ] Move the remaining JavaScript tests and tooling configs as appropriate. Update startup syntax checks, test discovery, and any permanent docs that name old entrypoints. Confirm that Zod is installed from the updated lockfile on the server before activation and that the rollback dependencies remain available.
+
+## 10. Review and merge
+
+- [ ] Run `npm ci` and `npm run check` in a clean Node 24 checkout with no private config. Rehearse setup and restore with fixtures, then verify the Linux/Pi startup path and webOS package build and download.
+- [ ] Smoke-test Radar search, Relay progress and promotion, and Library playback in a browser and on both the current and older LG webOS engines. Use a disposable torrent fixture for removal checks and confirm its promoted hard link survives.
+- [ ] Review GitHub Checks and the CodeQL results for the pull request. Capture the final verification and any migration notes in the PR description. Delete this tracker in the final branch commit, verify Checks again, and merge through the pull request.
