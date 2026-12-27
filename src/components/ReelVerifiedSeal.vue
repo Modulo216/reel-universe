@@ -1,7 +1,7 @@
-<script setup>
+<script setup lang="ts">
 import { useId } from 'vue'
 
-defineProps({ certified: Boolean })
+defineProps<{ certified?: boolean }>()
 
 const id = useId()
 const gold = `url(#${id}-gold)`

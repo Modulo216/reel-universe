@@ -1,7 +1,7 @@
-<script setup>
-defineProps({
-  toast: { type: Object, default: null },
-})
+<script setup lang="ts">
+import type { Toast } from '../ui-types.ts'
+
+withDefaults(defineProps<{ toast?: Toast | null }>(), { toast: null })
 
 const icons = { pending: '↓', success: '✓', warning: '!', duplicate: '↻', error: '×' }
 </script>

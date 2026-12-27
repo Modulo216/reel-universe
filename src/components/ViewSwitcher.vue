@@ -1,12 +1,9 @@
-<script setup>
-defineProps({
-  active: {
-    type: String,
-    required: true,
-  },
-})
+<script setup lang="ts">
+import type { ViewName } from '../view-navigation.ts'
 
-const emit = defineEmits(['navigate'])
+defineProps<{ active: ViewName }>()
+
+const emit = defineEmits<{ navigate: [view: ViewName] }>()
 </script>
 
 <template>
