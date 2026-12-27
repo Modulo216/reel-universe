@@ -3,6 +3,7 @@
 # Reel Universe
 
 [![Checks](https://github.com/Modulo216/reel-universe/actions/workflows/check.yml/badge.svg?branch=main&event=push)](https://github.com/Modulo216/reel-universe/actions/workflows/check.yml)
+[![Latest release](https://img.shields.io/github/v/release/Modulo216/reel-universe)](https://github.com/Modulo216/reel-universe/releases/latest)
 
 A self-hosted media dashboard for discovering releases, managing Transmission downloads, and opening movies in Plex. It runs on Raspberry Pi and other Linux hosts, with an optional LG webOS launcher.
 
