@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from 'vitest'
 import { config } from '../server/config.js'
 import { findPlexApp, playInPlex, plexRequest, plexWebMovieUrl } from '../server/plex-playback.js'
 

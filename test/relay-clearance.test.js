@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from 'vitest'
 import { evaluateRemovalClearance } from '../server/relay.js'
 
+const thresholds = { seedDays: 14, ratio: 1 }
+
 test('clears a promoted torrent after fourteen seeded days', () => {
-  const clearance = evaluateRemovalClearance({ secondsSeeding: 14 * 86_400, uploadRatio: 0.4 }, 'promoted')
+  const clearance = evaluateRemovalClearance({ secondsSeeding: 14 * 86_400, uploadRatio: 0.4 }, 'promoted', thresholds)
 
   assert.deepEqual(clearance, {
     eligible: true,
@@ -14,14 +16,14 @@ test('clears a promoted torrent after fourteen seeded days', () => {
 })
 
 test('clears a promoted torrent at a ratio of one', () => {
-  const clearance = evaluateRemovalClearance({ secondsSeeding: 86_400, uploadRatio: 1 }, 'promoted')
+  const clearance = evaluateRemovalClearance({ secondsSeeding: 86_400, uploadRatio: 1 }, 'promoted', thresholds)
 
   assert.equal(clearance.eligible, true)
   assert.equal(clearance.reason, 'ratio')
 })
 
 test('does not clear a promoted torrent before either threshold', () => {
-  const clearance = evaluateRemovalClearance({ secondsSeeding: (14 * 86_400) - 1, uploadRatio: 0.999 }, 'promoted')
+  const clearance = evaluateRemovalClearance({ secondsSeeding: (14 * 86_400) - 1, uploadRatio: 0.999 }, 'promoted', thresholds)
 
   assert.equal(clearance.eligible, false)
   assert.equal(clearance.reason, null)
@@ -29,7 +31,7 @@ test('does not clear a promoted torrent before either threshold', () => {
 
 test('never clears partially or unpromoted torrent data', () => {
   for (const promotionState of ['ready', 'partial', 'blocked', 'empty']) {
-    const clearance = evaluateRemovalClearance({ secondsSeeding: 30 * 86_400, uploadRatio: 3 }, promotionState)
+    const clearance = evaluateRemovalClearance({ secondsSeeding: 30 * 86_400, uploadRatio: 3 }, promotionState, thresholds)
     assert.equal(clearance.eligible, false)
   }
 })

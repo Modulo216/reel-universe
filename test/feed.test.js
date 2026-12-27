@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from 'vitest'
 import { buildFeedUrl, parseRssFeed, SEARCH_CATEGORIES, validateRecommendedFeedUrl } from '../server/feed.js'
 
-const recommendedUrl = 'https://iptorrents.com/t.rss?u=example;tp=secret;pins;download'
+const accountFeed = 'https://iptorrents.com/t.rss?u=example;tp=fixture-passkey'
+const recommendedUrl = `${accountFeed};pins;download`
 
 test('validates a Recommended download feed', () => {
   assert.equal(validateRecommendedFeedUrl(`  ${recommendedUrl}\n`), recommendedUrl)
@@ -11,8 +12,7 @@ test('validates a Recommended download feed', () => {
 
 test('builds a search URL with fixed categories and an encoded query', () => {
   const result = buildFeedUrl(recommendedUrl, 'The Odyssey & More')
-  assert.match(result, new RegExp(`;${SEARCH_CATEGORIES.join(';')};download;q=The\\+Odyssey\\+%26\\+More$`))
-  assert.ok(!result.includes(';pins;download'))
+  assert.equal(result, `${accountFeed};${SEARCH_CATEGORIES.join(';')};download;q=The+Odyssey+%26+More`)
 })
 
 test('uses the Recommended URL when no query is provided', () => {
@@ -47,15 +47,16 @@ test('parses IPTorrents RSS metadata', () => {
 })
 
 test('includes the year when an older item uses a calendar date', () => {
+  const published = new Date(2026, 11, 13, 12)
   const xml = `<?xml version="1.0"?><rss version="2.0"><channel>
     <title>IPT</title><description>IPT search results</description>
     <item><title>Older Release</title><link>https://iptorrents.com/download/older</link>
-      <pubDate>Sun, 13 Dec 2026 05:01:52 +0000</pubDate>
+      <pubDate>${published.toUTCString()}</pubDate>
       <description>21.4 GB; Movie/4K (S:16 L:2)</description>
     </item>
   </channel></rss>`
 
-  const feed = parseRssFeed(xml, { now: new Date('2026-12-22T15:11:36Z') })
+  const feed = parseRssFeed(xml, { now: new Date(2026, 11, 22, 12) })
 
   assert.equal(feed.items[0].publishedLabel, 'Dec 13, 2026')
 })

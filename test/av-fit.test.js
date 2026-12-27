@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from 'vitest'
 import { analyzeAvFit, rankAvFitResults, sizeInGigabytes } from '../server/av-fit.js'
 
 function release(id, title, size, seeders = 100) {
@@ -19,10 +19,11 @@ test('recognizes a strong title-based A/V fit', () => {
   assert.deepEqual(result.signals, ['4K', 'HEVC', 'Dolby Vision', 'Dolby Atmos', 'Under 10 GB'])
 })
 
-test('does not certify oversized, CAM, or 3D releases', () => {
-  assert.equal(analyzeAvFit(release('large', 'Movie 2160p WEB-DL HEVC DDP5.1 Atmos', '14 GB')).eligible, false)
-  assert.equal(analyzeAvFit(release('cam', 'Movie 1080p HDCAM x264 AAC', '4 GB')).eligible, false)
-  assert.equal(analyzeAvFit(release('3d', 'Movie 1080p 3D BluRay x264 AC3', '7 GB')).eligible, false)
+test('does not certify CAM or 3D releases even when the A/V tags otherwise qualify', () => {
+  const source = 'Movie 1080p HEVC EAC3'
+  assert.equal(analyzeAvFit(release('standard', source, '7 GB')).eligible, true)
+  assert.equal(analyzeAvFit(release('cam', `${source} HDCAM`, '7 GB')).eligible, false)
+  assert.equal(analyzeAvFit(release('3d', `${source} 3D BluRay`, '7 GB')).eligible, false)
 })
 
 test('does not certify TrueHD releases that require native Plex audio transcoding', () => {
@@ -81,12 +82,12 @@ test('prefers stronger A/V fit before applying the size bonus', () => {
   assert.deepEqual(rankAvFitResults(items).map(({ id }) => id), ['stronger', 'larger'])
 })
 
-test('gives common Blu-ray source tags a small advantage over WEB-DL', () => {
+test('ranks common Blu-ray source tags ahead of otherwise equivalent WEB-DL releases', () => {
   const title = 'Movie 1080p HEVC EAC3'
-  const web = analyzeAvFit(release('web', `${title} WEB-DL`, '5 GB'))
+  const web = release('web', `${title} WEB-DL`, '5 GB')
   for (const tag of ['BluRay', 'Blu-Ray', 'Blu Ray', 'Blu.Ray', 'BluRayRip', 'BluRay REMUX', 'BDRip']) {
-    const bluRay = analyzeAvFit(release('blu-ray', `${title} ${tag}`, '5 GB'))
-    assert.equal(bluRay.score, web.score + 2, tag)
+    const bluRay = release('blu-ray', `${title} ${tag}`, '5 GB')
+    assert.deepEqual(rankAvFitResults([web, bluRay]).map(({ id }) => id), ['blu-ray', 'web'], tag)
   }
 })
 

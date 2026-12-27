@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { link, lstat, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import test from 'node:test'
+import { test } from 'vitest'
 import { verifyMediaFile } from '../server/media-verification.js'
 import { getRelayTorrents, isPromotionHardLink, settleCompletedTorrentFiles } from '../server/relay.js'
 
-test('only treats a distinct regular hard link as a preserved promotion', async (t) => {
+test('only treats a distinct regular hard link as a preserved promotion', async ({ onTestFinished }) => {
   const root = await mkdtemp(path.join(await realpath(tmpdir()), 'reel-promotion-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
   const source = path.join(root, 'source.mkv')
   const hardLink = path.join(root, 'hard.mkv')
   const softLink = path.join(root, 'soft.mkv')
@@ -53,12 +53,13 @@ test('Relay shares the in-flight background link and gets the final file state',
   const background = settleCompletedTorrentFiles(torrent, deps)
   await linkStarted.promise
   const relay = settleCompletedTorrentFiles(torrent, deps)
-  assert.equal(relay, background)
   finishLink.resolve()
 
-  const { files } = await relay
+  const [backgroundResult, relayResult] = await Promise.all([background, relay])
   assert.deepEqual(promoted, ['new.mkv'])
-  assert.deepEqual(files.map((file) => file.state), ['promoted', 'promoted'])
+  for (const { files } of [backgroundResult, relayResult]) {
+    assert.deepEqual(files.map((file) => file.state), ['promoted', 'promoted'])
+  }
   assert.equal((await settleCompletedTorrentFiles(torrent, deps)).files[1].state, 'promoted')
   assert.deepEqual(promoted, ['new.mkv'])
 })

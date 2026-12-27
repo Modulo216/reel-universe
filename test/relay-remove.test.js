@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from 'vitest'
+import { config } from '../server/config.js'
 import { removeTorrentAndData } from '../server/relay.js'
 
 const mountedStorage = async () => ({ mounted: true })
@@ -10,7 +11,7 @@ const completedTorrent = {
   name: 'Example Movie',
   percentDone: 1,
   leftUntilDone: 0,
-  downloadDir: '/storage/torrents/complete',
+  downloadDir: config.downloadDir,
 }
 
 test('removes a completed torrent and its local data through Transmission', async () => {
@@ -75,10 +76,10 @@ test('refuses to remove incomplete torrents', async () => {
   }
 })
 
-test('refuses to delete torrent data outside the completed directory', async () => {
+test('refuses to delete torrent data in a sibling directory with the same prefix', async () => {
   const rpc = async (method) => {
     assert.equal(method, 'torrent-get')
-    return { torrents: [{ ...completedTorrent, downloadDir: '/storage/other' }] }
+    return { torrents: [{ ...completedTorrent, downloadDir: `${config.downloadDir}-other` }] }
   }
 
   await assert.rejects(

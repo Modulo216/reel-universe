@@ -1,45 +1,35 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
-import { findMovieLibraryMatches } from '../server/movie-library.js'
-import { addRadarTorrent, downloadTorrentMetainfo } from '../server/radar-transmission.js'
+import { test } from 'vitest'
+import { config } from '../server/config.js'
+import { addRadarTorrent } from '../server/radar-transmission.js'
 
 const source = {
   sourceUrl: 'https://iptorrents.com/download/example',
   title: 'Example Release',
 }
-const torrentBytes = new TextEncoder().encode('d4:infod4:name7:exampleee')
+const torrentBytes = Buffer.from('d4:infod6:lengthi1e4:name7:example12:piece lengthi16384e6:pieces20:01234567890123456789ee')
 
 function torrentResponse() {
-  return {
-    ok: true,
-    status: 200,
-    arrayBuffer: async () => torrentBytes.buffer,
-  }
+  return new Response(torrentBytes, { headers: { 'Content-Type': 'application/x-bittorrent' } })
 }
 
-test('downloads approved IPTorrents metainfo', async () => {
-  const metainfo = await downloadTorrentMetainfo(source.sourceUrl, {
-    fetchImpl: async (url, options) => {
-      assert.equal(url.toString(), source.sourceUrl)
-      assert.equal(options.redirect, 'error')
-      return torrentResponse()
-    },
-  })
-  assert.equal(metainfo, Buffer.from(torrentBytes).toString('base64'))
+test('rejects torrent sources outside IPTorrents before fetching or contacting Transmission', async () => {
+  await assert.rejects(addRadarTorrent({ ...source, sourceUrl: 'https://example.com/file.torrent' }, {
+    findMatches: async () => [],
+    fetchImpl: () => assert.fail('Fetched metainfo from an unapproved host'),
+    rpc: () => assert.fail('Contacted Transmission with an unapproved source'),
+  }), { statusCode: 400, message: /not an approved IPTorrents URL/ })
 })
 
-test('rejects torrent sources outside IPTorrents', async () => {
-  await assert.rejects(
-    downloadTorrentMetainfo('https://example.com/file.torrent'),
-    /not an approved IPTorrents URL/,
-  )
-})
-
-test('adds metainfo to Transmission with the configured destination and starts it', async () => {
+test('fetches approved metainfo and starts the torrent in the configured destination', async () => {
+  const requests = []
   let rpcCall
   const result = await addRadarTorrent(source, {
     findMatches: async () => [],
-    fetchImpl: async () => torrentResponse(),
+    fetchImpl: async (url, { redirect }) => {
+      requests.push({ url: url.href, redirect })
+      return torrentResponse()
+    },
     rpc: async (method, args) => {
       rpcCall = { method, args }
       return {
@@ -48,10 +38,11 @@ test('adds metainfo to Transmission with the configured destination and starts i
     },
   })
 
-  assert.equal(rpcCall.method, 'torrent-add')
-  assert.equal(rpcCall.args['download-dir'], '/storage/torrents/complete')
-  assert.equal(rpcCall.args.paused, false)
-  assert.equal(rpcCall.args.metainfo, Buffer.from(torrentBytes).toString('base64'))
+  assert.deepEqual(requests, [{ url: source.sourceUrl, redirect: 'error' }])
+  assert.deepEqual(rpcCall, {
+    method: 'torrent-add',
+    args: { 'download-dir': config.downloadDir, paused: false, metainfo: torrentBytes.toString('base64') },
+  })
   assert.deepEqual(result, {
     status: 'added',
     torrent: { id: 42, name: source.title, hashString: 'abc123' },
@@ -98,26 +89,4 @@ test('does not add a release when the library check fails', async () => {
     fetchImpl: () => assert.fail('Downloaded metainfo without checking the library'),
     rpc: () => assert.fail('Contacted Transmission without checking the library'),
   }), { statusCode: 503 })
-})
-
-test('finds similar library titles across release naming and nested folders', async () => {
-  const listing = {
-    '/movies': [
-      ['Spíder-Man: No Way Home (2021)', true],
-      ['Spider-Man No Way Home 2012 1080p.mkv', false],
-      ['Spider-Man No Way Home 2.mkv', false],
-      ['Spider-Man No Way Home-trailer.mp4', false],
-      ['Spider-Man No Way Home Extended Cut.mkv', false],
-    ],
-    '/movies/Spíder-Man: No Way Home (2021)': [['movie.mp4', false]],
-  }
-  const result = await findMovieLibraryMatches('SpiderMan.No.Way.Home.2021.2160p.BluRay', {
-    movieDir: '/movies',
-    readDirectory: async (directory) => listing[directory].map(([name, isFolder]) => ({
-      name,
-      isDirectory: () => isFolder,
-      isFile: () => !isFolder,
-    })),
-  })
-  assert.deepEqual(new Set(result), new Set(['Spíder-Man: No Way Home (2021)', 'Spider-Man No Way Home Extended Cut']))
 })

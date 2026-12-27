@@ -4,14 +4,14 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import test from 'node:test'
+import { test } from 'vitest'
 import { CONFIG_FILE, readConfig } from '../server/config.js'
 import { checkHardLinks, checkPlexLibrary, createSetupConfig } from '../scripts/setup.js'
 import { registerPlaybackTvs } from '../scripts/setup-tv.js'
 
-async function workspace(t) {
+async function workspace({ onTestFinished }) {
   const directory = await mkdtemp(path.join(await realpath(tmpdir()), 'reel-setup-'))
-  t.after(() => rm(directory, { recursive: true, force: true }))
+  onTestFinished(() => rm(directory, { recursive: true, force: true }))
   return directory
 }
 
@@ -98,6 +98,8 @@ test('fresh setup records the mounted drive and honors one port for local health
   assert.equal(settings.transmissionRpcUrl.port, '9092')
   assert.equal(settings.deployHost, 'deployer@media-pi.local')
   assert.equal(settings.plexTokenFile, path.join(projectDir, 'config/plex-token'))
+  assert.equal(settings.clearSeedDays, 14)
+  assert.equal(settings.clearRatio, 1)
   assert.equal(readConfig({ projectDir, env: { PORT: '9999' } }).publicUrl.port, '9999')
 })
 
@@ -173,7 +175,7 @@ test('setup requires a valid Plex token and a library for the movie directory', 
     response.end(JSON.stringify({ MediaContainer: { Directory: [{ Location: [{ path: movieDir }] }] } }))
   })
   server.listen(0, '127.0.0.1')
-  t.after(() => new Promise((resolve) => server.close(resolve)))
+  t.onTestFinished(() => new Promise((resolve) => server.close(resolve)))
   await once(server, 'listening')
   const settings = { movieDir, plexTokenFile, plexApiUrl: `http://127.0.0.1:${server.address().port}` }
 

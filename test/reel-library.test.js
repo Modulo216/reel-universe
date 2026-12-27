@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import test from 'node:test'
+import { test } from 'vitest'
+import { config } from '../server/config.js'
 import { fetchPlexPoster } from '../server/plex-playback.js'
 import { getLibraryItems, getRadarLibraryMatches, indexPlexMedia, resolveRadarMoviePlayback } from '../server/relay.js'
 
@@ -57,9 +58,9 @@ test('Reel Library lists complete seeding files newest first and resolves Plex v
   assert.deepEqual((await getLibraryItems({ ...deps, hash: 'c'.repeat(40), fileIndex: 0 })).items, [])
 })
 
-test('Radar can play the exact duplicate file without a Transmission entry', async (t) => {
+test('Radar can play the exact duplicate file without a Transmission entry', async ({ onTestFinished }) => {
   const root = await mkdtemp(path.join(await realpath(tmpdir()), 'reel-movie-match-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
   const movieDir = path.join(root, 'Movies')
   const filename = 'Movie.mkv'
   const theatrical = path.join(movieDir, 'Theatrical', filename)
@@ -107,7 +108,7 @@ test('requests only Plex thumbnail paths and keeps the token in the upstream hea
   const poster = await fetchPlexPoster(thumbnail, {
     readToken: async () => 'private-plex-token',
     fetchImpl: async (url, options) => {
-      assert.equal(url.origin, 'http://127.0.0.1:32400')
+      assert.equal(url.origin, config.plexApiUrl.origin)
       assert.equal(url.pathname, '/photo/:/transcode')
       assert.equal(url.searchParams.get('url'), thumbnail)
       assert.equal(url.searchParams.get('width'), '400')

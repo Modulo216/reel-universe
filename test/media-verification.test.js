@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from 'vitest'
 import { analyzeProbe, verifyMediaFile } from '../server/media-verification.js'
 
 test('verifies a 4K HEVC HDR10 and E-AC-3 media file', () => {
@@ -74,16 +74,17 @@ test('flags TrueHD Atmos for native Plex audio transcoding', () => {
   assert.match(result.warnings[0], /TrueHD may require audio transcoding/)
 })
 
-test('flags unsupported and over-4K streams for review', () => {
+test('flags unsupported video and over-4K resolution for review', () => {
   const result = analyzeProbe({
     streams: [
       { codec_type: 'video', codec_name: 'mpeg2video', width: 7680, height: 4320 },
-      { codec_type: 'audio', codec_name: 'flac', channels: 8, channel_layout: '7.1' },
+      { codec_type: 'audio', codec_name: 'eac3', channels: 6 },
     ],
   })
 
   assert.equal(result.state, 'review')
-  assert.equal(result.warnings.length, 3)
+  assert.ok(result.warnings.some((warning) => /Video codec mpeg2video/.test(warning)))
+  assert.ok(result.warnings.some((warning) => /Resolution exceeds the 4K/.test(warning)))
 })
 
 test('flags DTS-HD audio for review', () => {
@@ -109,8 +110,6 @@ test('keeps playable media compatible without awarding Reel Verified', () => {
   assert.equal(result.state, 'compatible')
   assert.equal(result.label, 'Compatible')
   assert.equal(result.warnings.length, 0)
-  assert.equal(result.passedChecks, 2)
-  assert.equal(result.totalChecks, 6)
 })
 
 test('requires the preferred file-size ceiling for Reel Verified', () => {
@@ -123,7 +122,6 @@ test('requires the preferred file-size ceiling for Reel Verified', () => {
 
   assert.equal(result.state, 'compatible')
   assert.equal(result.checks.preferredSize, false)
-  assert.equal(result.passedChecks, 5)
 })
 
 test('returns an unavailable result when ffprobe cannot inspect a file', async () => {

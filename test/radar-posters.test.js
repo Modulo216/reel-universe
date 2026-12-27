@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from 'vitest'
 import { createRadarPosterLookup, radarPosterIdentity } from '../server/radar-posters.js'
 
 const movie = (title) => radarPosterIdentity({ title, category: 'Movie/HD/Bluray' })
@@ -26,21 +26,13 @@ test('skips missing years and movie packs and handles a dated episode as a serie
   assert.deepEqual({ kind: show.kind, title: show.title, year: show.year }, { kind: 'tv', title: 'example show', year: '2023' })
 })
 
-test('selects the exact movie and year even when a more popular sequel comes first', async () => {
+test('selects the exact movie and shares one poster fetch across encodes', async () => {
   const requests = []
   const lookup = createRadarPosterLookup({
     readToken: async () => 'fixture-token',
-    fetchImpl: async (url, options) => {
-      requests.push(url.pathname)
-      if (url.hostname === 'image.tmdb.org') {
-        assert.equal(url.pathname, '/t/p/w342/first.jpg')
-        assert.equal(options.headers, undefined)
-        return posterResponse()
-      }
-      assert.equal(url.pathname, '/3/search/movie')
-      assert.equal(url.searchParams.get('query'), 'toy story')
-      assert.equal(url.searchParams.get('primary_release_year'), '1995')
-      assert.equal(options.headers.Authorization, 'Bearer fixture-token')
+    fetchImpl: async (url, { headers }) => {
+      requests.push({ url, headers })
+      if (url.hostname === 'image.tmdb.org') return posterResponse()
       return Response.json({ results: [
         { id: 5, title: 'Toy Story 5', release_date: '2026-06-19', poster_path: '/sequel.jpg' },
         { id: 9, title: 'Toy Story', release_date: '2010-06-18', poster_path: '/wrong-year.jpg' },
@@ -48,27 +40,37 @@ test('selects the exact movie and year even when a more popular sequel comes fir
       ] })
     },
   })
-  const one = lookup(movie('Toy Story 1995 1080p BluRay'))
-  const two = lookup(movie('Toy Story 1995 2160p HEVC'))
-  assert.strictEqual(one, two)
-  assert.equal((await one).contentType, 'image/jpeg')
-  assert.strictEqual(await lookup(movie('Toy Story 1995 720p')), await one)
-  assert.deepEqual(requests, ['/3/search/movie', '/t/p/w342/first.jpg'])
+  const [first, second] = await Promise.all([
+    lookup(movie('Toy Story 1995 1080p BluRay')),
+    lookup(movie('Toy Story 1995 2160p HEVC')),
+  ])
+  assert.equal(first?.contentType, 'image/jpeg')
+  assert.deepEqual(second, first)
+  assert.deepEqual(await lookup(movie('Toy Story 1995 720p')), first)
+  assert.deepEqual(requests.map(({ url }) => url.pathname), ['/3/search/movie', '/t/p/w342/first.jpg'])
+  assert.equal(requests[0].url.searchParams.get('query'), 'toy story')
+  assert.equal(requests[0].url.searchParams.get('primary_release_year'), '1995')
+  assert.equal(requests[0].headers.Authorization, 'Bearer fixture-token')
+  assert.equal(requests[1].headers, undefined)
 })
 
-test('uses the series first-air year and leaves ambiguous matches without artwork', async () => {
+test('looks up the series by its first-air year when an episode is requested', async () => {
+  const requests = []
   const lookup = createRadarPosterLookup({
     readToken: async () => 'fixture-token',
     fetchImpl: async (url) => {
-      assert.equal(url.pathname, '/3/search/tv')
-      assert.equal(url.searchParams.get('first_air_date_year'), '2023')
-      return Response.json({ results: [1, 2].map((id) => ({
-        id, name: 'Example Show', first_air_date: '2023-01-10', poster_path: `/show${id}.jpg`,
-      })) })
+      requests.push(url)
+      if (url.hostname === 'image.tmdb.org') return posterResponse()
+      return Response.json({ results: [
+        { id: 1, name: 'Example Show', first_air_date: '2011-02-15', poster_path: '/older-show.jpg' },
+        { id: 2, name: 'Example Show', first_air_date: '2023-01-10', poster_path: '/show.jpg' },
+      ] })
     },
   })
   const show = radarPosterIdentity({ title: 'Example Show 2023 S01E01 1080p', category: 'TV/Web-DL' })
-  assert.equal(await lookup(show), null)
+  assert.equal((await lookup(show))?.contentType, 'image/jpeg')
+  assert.deepEqual(requests.map((url) => url.pathname), ['/3/search/tv', '/t/p/w342/show.jpg'])
+  assert.equal(requests[0].searchParams.get('first_air_date_year'), '2023')
 })
 
 test('prefers a dominant title-and-year match and still skips close matches', async () => {
