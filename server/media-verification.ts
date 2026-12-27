@@ -33,6 +33,7 @@ type UnavailableVerification = {
   label: 'Verification unavailable'
   summary: string
   warnings: string[]
+  durationSeconds?: never
 }
 
 export type MediaVerification = ReturnType<typeof analyzeProbe> | UnavailableVerification
@@ -150,7 +151,7 @@ export function analyzeProbe(input: unknown, { fileSizeBytes = null }: { fileSiz
   const passedChecks = Object.values(qualityChecks).filter(Boolean).length
   const totalChecks = Object.keys(qualityChecks).length
   const isVerified = warnings.length === 0 && passedChecks === totalChecks
-  const state = warnings.length ? 'review' : (isVerified ? 'verified' : 'compatible')
+  const state: 'review' | 'verified' | 'compatible' = warnings.length ? 'review' : (isVerified ? 'verified' : 'compatible')
   const summary = [
     resolution,
     [videoCodec || String(video?.codec_name || '').toUpperCase(), bitDepth].filter(Boolean).join(' '),

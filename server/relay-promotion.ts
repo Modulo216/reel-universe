@@ -1,6 +1,7 @@
 import type { Stats } from 'node:fs'
 import { link, lstat, mkdir, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
+import type { PromotionResult, RelayPromotionResponse } from '../shared/api.ts'
 import { config } from './config.ts'
 import { verifyMediaFile } from './media-verification.ts'
 import type { MediaVerification } from './media-verification.ts'
@@ -15,7 +16,6 @@ const TORRENT_BASE = config.downloadDir
 
 type TorrentFile = NonNullable<TransmissionTorrent['files']>[number]
 type LinkableFile = Extract<InspectedFile, { _source: string }>
-type PromotionResult = { index: number; name?: string; state: 'promoted' | 'skipped' | 'error'; message: string }
 type SettledFiles = { files: InspectedFile[]; error?: string }
 
 type SettleOptions = {
@@ -185,16 +185,16 @@ export function settleCompletedTorrentFiles(torrent: TransmissionTorrent, {
   return work
 }
 
-export async function promoteSelectedFiles(torrentId: number, requestedIndexes: unknown[], {
+export async function promoteSelectedFiles(torrentId: number, requestedIndexes: readonly number[], {
   getMount, getTorrents, invalidatePlexCache,
-}: ManualPromotionOptions) {
+}: ManualPromotionOptions): Promise<RelayPromotionResponse> {
   const mount = await getMount()
   if (!mount.mounted) throw Object.assign(new Error('The expected storage drive is not mounted.'), { statusCode: 409 })
 
   const { torrents } = await getTorrents([torrentId])
   if (torrents.length !== 1) throw Object.assign(new Error('Completed torrent not found.'), { statusCode: 404 })
 
-  const requested = new Set(requestedIndexes.map(Number).filter(Number.isInteger))
+  const requested = new Set(requestedIndexes)
   if (requested.size === 0) throw Object.assign(new Error('Select at least one video file.'), { statusCode: 400 })
 
   await preparePromotionDestination()

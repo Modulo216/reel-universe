@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { config } from '../server/config.ts'
-import { removeTorrentAndData } from '../server/relay.js'
+import { removeTorrentAndData } from '../server/relay.ts'
 
 const mountedStorage = async () => ({ mounted: true })
 const hashString = 'a'.repeat(40)

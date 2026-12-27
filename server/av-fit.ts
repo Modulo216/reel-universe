@@ -1,3 +1,4 @@
+import type { ReelCertified } from '../shared/api.ts'
 import { searchRelevance } from './search-relevance.ts'
 import type { ReleaseTitle } from './search-relevance.ts'
 
@@ -19,7 +20,7 @@ type AvFitRelease = ReleaseTitle & {
 }
 
 type RankedRelease<T> = T & {
-  avFit?: { rank: number; label: 'Reel Certified'; signals: string[] }
+  avFit?: ReelCertified
 }
 
 function has(value: string, pattern: RegExp) {

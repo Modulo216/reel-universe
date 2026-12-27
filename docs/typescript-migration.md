@@ -59,8 +59,10 @@ Verification on Node.js 24.23.0. `npm run check` passed both type checks, all 10
 
 ## 7. HTTP requests and public API types
 
-- [ ] Validate mutation bodies at the server boundary one route at a time. Start with Relay removal and promotion, then cover Library playback and Radar handoff. Keep the LAN, origin, CSRF, mount, and path checks in place. Verify that a malformed request reaches neither Transmission nor a file mutation.
-- [ ] Define the public response types Radar, Relay, and Library consume. Keep secret-bearing server fields out of the public types and responses. Use type-only imports for shared contracts and finish typing the HTTP handlers before the entrypoint cutover.
+- [x] Added Zod schemas in `server/schemas/http.ts` for Relay removal and promotion, Library playback, and Radar handoff. Requests with malformed bodies or invalid selections return 400 before downstream work. The handlers retain LAN, origin, CSRF, mount, and path checks. The shared body reader returns 413 for requests over the existing size limits.
+- [x] Added public response contracts in `shared/api.ts` and type-only imports in the server and browser playback helper. Relay's public torrent and file responses omit absolute download and link paths. Radar and Library keep source URLs, provider credentials, and internal playback data on the server. The TypeScript handlers run through the existing JavaScript entrypoint.
+
+Verification on Node.js 24.23.0. `npm run check` passed both type checks, all 106 tests across 19 files, and the Vite build. Loopback HTTP tests verified early rejection for all four mutations, response payloads for valid requests, and absence of private fields. Native Node served the built app and health endpoints through `server/index.js` and returned HTTP 413 without calling Transmission.
 
 ## 8. Vue frontend
 

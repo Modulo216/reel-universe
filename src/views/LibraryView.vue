@@ -6,7 +6,7 @@ import ReelToast from '../components/ReelToast.vue'
 import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
 import RefreshButton from '../components/RefreshButton.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
-import { requestPlexPlayback } from '../plex-playback.js'
+import { requestPlexPlayback } from '../plex-playback.ts'
 import { moveViewTab } from '../view-navigation.js'
 
 const emit = defineEmits(['navigate'])

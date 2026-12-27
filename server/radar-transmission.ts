@@ -1,15 +1,13 @@
+import type { RadarHandoffResponse } from '../shared/api.ts'
 import { transmissionRpc } from './transmission.ts'
 import { findMovieLibraryMatches } from './movie-library.ts'
 import { config } from './config.ts'
+import { httpError } from './http.ts'
 
 const MAX_TORRENT_BYTES = 10 * 1024 * 1024
 const ALLOWED_HOSTS = new Set(['iptorrents.com', 'www.iptorrents.com'])
 
 type RadarSource = { title: string; sourceUrl: string }
-
-function httpError(message: string, statusCode: number) {
-  return Object.assign(new Error(message), { statusCode })
-}
 
 export async function downloadTorrentMetainfo(sourceUrl: string, { fetchImpl = fetch } = {}) {
   let url
@@ -54,7 +52,7 @@ export async function addRadarTorrent(source: RadarSource, {
   findMatches = findMovieLibraryMatches,
   fetchImpl = fetch,
   rpc = transmissionRpc<'torrent-add'>,
-} = {}) {
+} = {}): Promise<RadarHandoffResponse> {
   if (!allowLibraryDuplicate) {
     let matches
     try {
@@ -62,7 +60,7 @@ export async function addRadarTorrent(source: RadarSource, {
     } catch {
       throw httpError('The movies folder could not be checked. Make sure the storage drive is available and try again.', 503)
     }
-    if (matches.length) return { status: 'library-match' as const, matches }
+    if (matches.length) return { status: 'library-match', matches }
   }
 
   const metainfo = await downloadTorrentMetainfo(source.sourceUrl, { fetchImpl })
@@ -78,7 +76,7 @@ export async function addRadarTorrent(source: RadarSource, {
   if (!torrent) throw httpError('Transmission did not confirm the torrent handoff.', 502)
 
   return {
-    status: added ? 'added' as const : 'duplicate' as const,
+    status: added ? 'added' : 'duplicate',
     torrent: {
       id: torrent.id,
       name: torrent.name || source.title,

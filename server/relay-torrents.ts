@@ -1,4 +1,5 @@
 import path from 'node:path'
+import type { PlexStatus, RelayDownload, RelayFile, RelayTorrent } from '../shared/api.ts'
 import { config } from './config.ts'
 import type { TransmissionTorrent } from './schemas/transmission.ts'
 import { transmissionRpc } from './transmission.ts'
@@ -9,28 +10,11 @@ const RELAY_DOWNLOAD_FIELDS = [
   'isStalled', 'error', 'errorString', 'addedDate', 'activityDate',
 ] as const
 
-type PromotionState = 'ready' | 'partial' | 'blocked' | 'empty' | 'promoted'
+type PromotionState = RelayTorrent['promotionState']
 
 export type PlexIndex = { online: false } | { online: true; indexedPaths: ReadonlyMap<string, unknown> }
 
-type RelayPlexStatus = {
-  configured: boolean
-  online: boolean
-  libraryTitle: string | null
-  scanning: boolean
-  error: string | null
-}
-
-type VideoFileDetails = {
-  index: number
-  name: string
-  relativePath: string
-  size: number
-  bytesCompleted: number
-  destination: string
-  message: string
-  plexState: 'not-linked' | 'unavailable' | 'indexed' | 'pending'
-}
+type VideoFileDetails = Omit<RelayFile, 'state'> & { destination: string }
 
 export type InspectedFile = VideoFileDetails & (
   | { state: 'ready' | 'promoted' | 'conflict'; _source: string; _destination: string }
@@ -58,7 +42,7 @@ export function evaluateRemovalClearance(
     seedDays = REEL_CLEAR_SEED_DAYS,
     ratio = REEL_CLEAR_RATIO,
   } = {},
-) {
+): RelayTorrent['removalClearance'] {
   const seedSecondsThreshold = configuredThreshold(seedDays, REEL_CLEAR_SEED_DAYS) * 86_400
   const ratioThreshold = configuredThreshold(ratio, REEL_CLEAR_RATIO)
   const seedTimeMet = Math.max(0, Number(torrent?.secondsSeeding) || 0) >= seedSecondsThreshold
@@ -74,7 +58,7 @@ export function evaluateRemovalClearance(
   }
 }
 
-export function publicPlexState(plex: RelayPlexStatus) {
+export function publicPlexState(plex: PlexStatus): PlexStatus {
   return {
     configured: plex.configured,
     online: plex.online,
@@ -105,7 +89,8 @@ function analyzeTorrent(torrent: TransmissionTorrent, inspected: InspectedFile[]
   else if (readyCount === 0 && conflictCount > 0) promotionState = 'blocked'
 
   const removalClearance = evaluateRemovalClearance(torrent, promotionState)
-  const plexSyncState = promotedCount === 0 ? 'not-linked' : (plexIndexedCount === promotedCount ? 'indexed' : 'pending')
+  const plexSyncState: RelayTorrent['plexSyncState'] = promotedCount === 0
+    ? 'not-linked' : (plexIndexedCount === promotedCount ? 'indexed' : 'pending')
 
   return {
     id: torrent.id,
@@ -132,16 +117,17 @@ function analyzeTorrent(torrent: TransmissionTorrent, inspected: InspectedFile[]
   }
 }
 
-function publicFile(file: InspectedFile) {
-  const { _source, _destination, ...safeFile } = file
-  return safeFile
+function publicFile(file: InspectedFile): RelayFile {
+  const { index, name, relativePath, size, bytesCompleted, state, message, plexState } = file
+  return { index, name, relativePath, size, bytesCompleted, state, message, plexState }
 }
 
-export function publicTorrent(torrent: ReturnType<typeof analyzeTorrent>) {
-  return { ...torrent, files: torrent.files.map(publicFile) }
+export function publicTorrent(torrent: ReturnType<typeof analyzeTorrent>): RelayTorrent {
+  const { downloadDir, files, ...summary } = torrent
+  return { ...summary, files: files.map(publicFile) }
 }
 
-export function mapActiveDownload(torrent: TransmissionTorrent) {
+export function mapActiveDownload(torrent: TransmissionTorrent): RelayDownload {
   const percentDone = Math.min(1, Math.max(0, Number(torrent?.percentDone) || 0))
   const totalSize = Math.max(0, Number(torrent?.totalSize) || 0)
   const reportedRemaining = Number(torrent?.leftUntilDone)

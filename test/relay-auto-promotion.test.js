@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'vitest'
 import { verifyMediaFile } from '../server/media-verification.ts'
-import { getRelayTorrents, isPromotionHardLink, settleCompletedTorrentFiles } from '../server/relay.js'
+import { getRelayTorrents, isPromotionHardLink, settleCompletedTorrentFiles } from '../server/relay.ts'
 
 test('only treats a distinct regular hard link as a preserved promotion', async ({ onTestFinished }) => {
   const root = await mkdtemp(path.join(await realpath(tmpdir()), 'reel-promotion-'))

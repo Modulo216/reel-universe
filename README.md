@@ -52,8 +52,9 @@ The standalone Reel Radar V1 MVP remains available at Git tag `v1.0.0`.
 - `server/feed.ts` — RSS validation, search URL construction, and parsing
 - `server/media-verification.ts` — cached ffprobe analysis for Reel Verified badges
 - `server/radar-transmission.ts` — private torrent download and Transmission handoff
-- `server/relay.js` — Transmission, Plex, and hard-link promotion integration
-- `server/index.js` — unified API, static server, and LAN access controls
+- `server/relay.ts` — Transmission, Plex, and hard-link promotion integration
+- `server/http-server.ts` — unified API, static server, and LAN access controls
+- `shared/api.ts` — public API response types shared by the server and client
 - `scripts/` — server setup, start/stop, and deployment scripts
 - `certs/` contains the bundled LG webOS certificate.
 - `config/` contains the tracked `reel.env.example` template and ignored local settings and credentials.

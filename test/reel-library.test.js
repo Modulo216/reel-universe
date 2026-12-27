@@ -5,7 +5,7 @@ import path from 'node:path'
 import { test } from 'vitest'
 import { config } from '../server/config.ts'
 import { fetchPlexPoster } from '../server/plex-playback.ts'
-import { getLibraryItems, getRadarLibraryMatches, indexPlexMedia, resolveRadarMoviePlayback } from '../server/relay.js'
+import { getLibraryItems, getRadarLibraryMatches, indexPlexMedia, resolveRadarMoviePlayback } from '../server/relay.ts'
 
 test('Reel Library lists complete seeding files newest first and resolves Plex versions by path', async () => {
   const olderHash = 'a'.repeat(40)

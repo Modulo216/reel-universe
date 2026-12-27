@@ -2,6 +2,7 @@ import { X509Certificate } from 'node:crypto'
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import type { RequestOptions } from 'node:https'
 import WebSocket from 'ws'
+import type { LibraryPlaybackResponse } from '../shared/api.ts'
 import { APP_VERSION, config } from './config.ts'
 import { playbackPairingFile } from './playback-devices.ts'
 import type { PlaybackTarget } from './playback-devices.ts'
@@ -444,10 +445,12 @@ async function runPlayback({ ratingKey, mediaIndex, offset = 0 }: PlaybackMedia,
   })
 
   console.info(`[Reel Library] Plex accepted playback on ${tv.id} for queue ${queueId} (${launch.coldStart ? 'cold' : 'warm'} launch).`)
-  return { ok: true }
+  return { ok: true as const }
 }
 
-export async function playInPlex(media: PlaybackMedia, tv: PlaybackTarget, options?: PlaybackOptions) {
+export async function playInPlex(
+  media: PlaybackMedia, tv: PlaybackTarget, options?: PlaybackOptions,
+): Promise<Extract<LibraryPlaybackResponse, { ok: true }>> {
   if (playbackRuns.has(tv.id)) throw playbackError('Plex is already starting playback on this TV.', 409)
   playbackRuns.add(tv.id)
   try {

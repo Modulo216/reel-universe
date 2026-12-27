@@ -4,7 +4,7 @@ import { isPlexPosterPath, plexRequest } from './plex-playback.ts'
 import { plexIndexPageSchema, plexMetadataListSchema, plexSectionsResponseSchema } from './schemas/plex.ts'
 import type { PlexSection } from './schemas/plex.ts'
 
-type PlexMediaVersion = {
+export type PlexMediaVersion = {
   ratingKey: string | null
   mediaIndex: number
   offset: number | null
@@ -13,7 +13,7 @@ type PlexMediaVersion = {
   posterPath: string | null
 }
 
-type PlexState = {
+export type PlexState = {
   configured: boolean
   scanning: boolean
   indexedPaths: Map<string, PlexMediaVersion>

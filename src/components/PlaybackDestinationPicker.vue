@@ -1,6 +1,6 @@
 <script setup>
 import { nextTick, onMounted, ref } from 'vue'
-import { requestPlexPlayback } from '../plex-playback.js'
+import { requestPlexPlayback } from '../plex-playback.ts'
 
 const props = defineProps({
   choice: { type: Object, required: true },

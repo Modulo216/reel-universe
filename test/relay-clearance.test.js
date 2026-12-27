@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { evaluateRemovalClearance } from '../server/relay.js'
+import { evaluateRemovalClearance } from '../server/relay.ts'
 
 const thresholds = { seedDays: 14, ratio: 1 }
 
