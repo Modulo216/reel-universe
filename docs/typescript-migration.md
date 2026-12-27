@@ -45,8 +45,10 @@ Verification on Node.js 24.23.0. `npm run check` passed both type checks, all 10
 
 ## 5. Media verification and promotion
 
-- [ ] Convert `server/media-verification.js`. Validate the parts of the ffprobe payload used for playback and verification, including optional stream metadata. Confirm that the default audio track, timeout retries, and cached probe results behave as before.
-- [ ] Type Relay's hard-link promotion and file states. Use the filesystem fixtures to verify link handling, concurrent promotion, and the transition from completed download to promoted and waiting for Plex sync.
+- [x] Converted `server/media-verification.ts` and added the ffprobe schema in `server/schemas/ffprobe.ts`. Optional metadata and extra fields are supported. Malformed metadata makes verification unavailable and leaves promotion manual. Verified default-track selection, timeout retry, and probe-cache reuse. [ffprobe documentation](https://ffmpeg.org/ffprobe.html).
+- [x] Moved inspection and hard-link promotion into `server/relay-promotion.ts`. Inspected files carry link paths only in states where inspection found a source. Concurrent scans share promotion work, and promotion invalidates the Plex index cache.
+
+Verification on Node.js 24.23.0. `npm run check` passed both type checks, all 103 tests across 18 files, and the Vite build. A native smoke test with ffprobe 9.0.2 verified default E-AC-3 selection on a silent fixture, shared auto-promotion, and a real hard link while Plex sync was pending. It also checked manual promotion, preservation of an existing destination, and rejection of a source outside the download directory.
 
 ## 6. Plex playback and TV discovery
 

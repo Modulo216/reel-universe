@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { analyzeProbe, verifyMediaFile } from '../server/media-verification.js'
+import { analyzeProbe, verifyMediaFile } from '../server/media-verification.ts'
 
 test('verifies a 4K HEVC HDR10 and E-AC-3 media file', () => {
   const result = analyzeProbe({
@@ -128,6 +128,35 @@ test('returns an unavailable result when ffprobe cannot inspect a file', async (
   const result = await verifyMediaFile('/fake/movie.mkv', {
     fileStat: async () => ({ size: 123, mtimeMs: 456 }),
     probe: async () => { throw new Error('probe failed') },
+  })
+  assert.equal(result.state, 'unavailable')
+})
+
+test('handles optional ffprobe metadata and skips attached cover images', () => {
+  const result = analyzeProbe({
+    format: { duration: 'N/A', format_name: 'matroska,webm' },
+    streams: [
+      { codec_type: 'video', codec_name: 'mjpeg', disposition: { attached_pic: 1 } },
+      { codec_type: 'video', codec_name: 'h264', height: 1080, side_data_list: null },
+      { codec_type: 'audio', codec_name: 'aac', disposition: null, tags: { language: 'eng' } },
+    ],
+  })
+  assert.equal(result.state, 'compatible')
+  assert.equal(result.video.codec, 'H.264')
+  assert.equal(result.audio.codec, 'AAC')
+  assert.equal(result.durationSeconds, null)
+})
+
+test('keeps media with malformed default-audio metadata unavailable for auto-promotion', async () => {
+  const result = await verifyMediaFile('/fake/malformed-default-audio.mkv', {
+    fileStat: async () => ({ size: 123, mtimeMs: 456 }),
+    probe: async () => ({
+      streams: [
+        { codec_type: 'video', codec_name: 'h264', height: 1080 },
+        { codec_type: 'audio', codec_name: 'aac' },
+        { codec_type: 'audio', codec_name: 'truehd', disposition: { default: 1 }, tags: { title: ['invalid'] } },
+      ],
+    }),
   })
   assert.equal(result.state, 'unavailable')
 })

@@ -3,7 +3,7 @@ import { link, lstat, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'n
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'vitest'
-import { verifyMediaFile } from '../server/media-verification.js'
+import { verifyMediaFile } from '../server/media-verification.ts'
 import { getRelayTorrents, isPromotionHardLink, settleCompletedTorrentFiles } from '../server/relay.js'
 
 test('only treats a distinct regular hard link as a preserved promotion', async ({ onTestFinished }) => {

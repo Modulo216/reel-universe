@@ -2,6 +2,8 @@ import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { config } from './config.ts'
+import { ffprobeSchema } from './schemas/ffprobe.ts'
+import type { ProbeStream } from './schemas/ffprobe.ts'
 
 const execFileAsync = promisify(execFile)
 const FFPROBE_BINARY = config.ffprobeBinary
@@ -26,12 +28,26 @@ const AUDIO_CODECS = new Map([
   ['aac', 'AAC'],
 ])
 
-const cache = new Map()
-const probeQueue = []
+type UnavailableVerification = {
+  state: 'unavailable'
+  label: 'Verification unavailable'
+  summary: string
+  warnings: string[]
+}
+
+export type MediaVerification = ReturnType<typeof analyzeProbe> | UnavailableVerification
+
+type VerificationOptions = {
+  probe?: (filePath: string) => Promise<unknown>
+  fileStat?: (filePath: string) => Promise<{ size: number; mtimeMs: number }>
+}
+
+const cache = new Map<string, { signature: string; result: Promise<MediaVerification> }>()
+const probeQueue: (() => Promise<void>)[] = []
 let activeProbes = 0
 
-function runWithProbeSlot(task) {
-  return new Promise((resolve, reject) => {
+function runWithProbeSlot<T>(task: () => Promise<T>) {
+  return new Promise<T>((resolve, reject) => {
     const run = async () => {
       activeProbes += 1
       try {
@@ -44,12 +60,12 @@ function runWithProbeSlot(task) {
       }
     }
 
-    if (activeProbes < MAX_CONCURRENT_PROBES) run()
+    if (activeProbes < MAX_CONCURRENT_PROBES) void run()
     else probeQueue.push(run)
   })
 }
 
-function resolutionLabel(stream) {
+function resolutionLabel(stream?: ProbeStream) {
   const width = Number(stream?.width) || 0
   const height = Number(stream?.height) || 0
   if (width > 1920 || height > 1080) return '4K'
@@ -58,13 +74,13 @@ function resolutionLabel(stream) {
   return height ? `${height}p` : 'Unknown resolution'
 }
 
-function bitDepthLabel(pixelFormat = '') {
+function bitDepthLabel(pixelFormat: string) {
   if (/12(?:le|be)?$/i.test(pixelFormat) || /p12/i.test(pixelFormat)) return '12-bit'
   if (/10(?:le|be)?$/i.test(pixelFormat) || /p10/i.test(pixelFormat)) return '10-bit'
   return ''
 }
 
-function hdrLabel(stream) {
+function hdrLabel(stream?: ProbeStream) {
   const sideData = JSON.stringify(stream?.side_data_list || [])
   if (/DOVI|Dolby Vision/i.test(sideData)) return 'Dolby Vision'
   if (stream?.color_transfer === 'smpte2084') return 'HDR10'
@@ -72,38 +88,42 @@ function hdrLabel(stream) {
   return ''
 }
 
-function channelLabel(stream) {
+function channelLabel(stream?: ProbeStream) {
   const layout = String(stream?.channel_layout || '').replace(/\(side\)|\(back\)/gi, '')
   if (layout) return layout
-  return {
+  const labels: Partial<Record<number, string>> = {
     1: '1.0',
     2: '2.0',
     6: '5.1',
     8: '7.1',
-  }[Number(stream?.channels)] || (stream?.channels ? `${stream.channels}ch` : '')
+  }
+  return labels[Number(stream?.channels)] || (stream?.channels ? `${stream.channels}ch` : '')
 }
 
-function audioMetadataText(stream) {
+function audioMetadataText(stream?: ProbeStream) {
   return [stream?.profile, stream?.tags?.title, ...(stream?.side_data_list || []).map((data) => data.side_data_type)]
     .filter(Boolean)
     .join(' ')
 }
 
-export function analyzeProbe(probe, { fileSizeBytes = null } = {}) {
-  const streams = Array.isArray(probe?.streams) ? probe.streams : []
+export function analyzeProbe(input: unknown, { fileSizeBytes = null }: { fileSizeBytes?: number | null } = {}) {
+  const parsed = ffprobeSchema.safeParse(input)
+  if (!parsed.success) throw new Error('ffprobe returned invalid media metadata.')
+  const probe = parsed.data
+  const streams = probe.streams ?? []
   const video = streams.find((stream) => stream.codec_type === 'video' && !stream.disposition?.attached_pic)
   const audioStreams = streams.filter((stream) => stream.codec_type === 'audio')
   const audio = audioStreams.find((stream) => Number(stream.disposition?.default) === 1) ?? audioStreams[0]
-  const warnings = []
+  const warnings: string[] = []
 
-  const videoCodec = VIDEO_CODECS.get(video?.codec_name)
+  const videoCodec = VIDEO_CODECS.get(video?.codec_name ?? '')
   if (!video) warnings.push('No video stream was detected.')
   else if (!videoCodec) warnings.push(`Video codec ${video.codec_name || 'unknown'} may require transcoding.`)
   if (video && (Number(video.width) > 3840 || Number(video.height) > 2160)) {
     warnings.push('Resolution exceeds the 4K display profile.')
   }
 
-  const audioCodec = AUDIO_CODECS.get(audio?.codec_name)
+  const audioCodec = AUDIO_CODECS.get(audio?.codec_name ?? '')
   if (!audio) warnings.push('No audio stream was detected.')
   else if (!audioCodec) warnings.push(`Audio codec ${audio.codec_name || 'unknown'} may require transcoding.`)
   if (audio?.codec_name === 'truehd') {
@@ -114,14 +134,14 @@ export function analyzeProbe(probe, { fileSizeBytes = null } = {}) {
   }
 
   const resolution = resolutionLabel(video)
-  const bitDepth = bitDepthLabel(video?.pix_fmt)
+  const bitDepth = bitDepthLabel(video?.pix_fmt ?? '')
   const hdr = hdrLabel(video)
   const audioChannels = channelLabel(audio)
   const atmos = /ATMOS/i.test(audioMetadataText(audio))
   const audioLabel = audioCodec || String(audio?.codec_name || '').toUpperCase()
   const qualityChecks = {
     resolution: Boolean(video && (Number(video.width) >= 1920 || Number(video.height) >= 1080)),
-    efficientVideo: ['hevc', 'av1'].includes(video?.codec_name),
+    efficientVideo: ['hevc', 'av1'].includes(video?.codec_name ?? ''),
     highBitDepth: Boolean(bitDepth),
     premiumAudio: audio?.codec_name === 'eac3',
     surroundAudio: Number(audio?.channels) >= 6,
@@ -142,7 +162,7 @@ export function analyzeProbe(probe, { fileSizeBytes = null } = {}) {
     state,
     label: state === 'verified' ? 'Reel Verified' : (state === 'review' ? 'Review media' : 'Compatible'),
     summary,
-    durationSeconds: Number.parseFloat(probe?.format?.duration) || null,
+    durationSeconds: Number.parseFloat(String(probe.format?.duration ?? '')) || null,
     video: video ? {
       codec: videoCodec || video.codec_name || 'unknown',
       profile: video.profile || null,
@@ -165,7 +185,7 @@ export function analyzeProbe(probe, { fileSizeBytes = null } = {}) {
   }
 }
 
-async function runFfprobe(filePath) {
+async function runFfprobe(filePath: string): Promise<unknown> {
   const { stdout } = await execFileAsync(FFPROBE_BINARY, [
     '-v', 'error',
     '-show_streams',
@@ -179,7 +199,9 @@ async function runFfprobe(filePath) {
   return JSON.parse(stdout)
 }
 
-export async function verifyMediaFile(filePath, { probe = runFfprobe, fileStat = stat } = {}) {
+export async function verifyMediaFile(
+  filePath: string, { probe = runFfprobe, fileStat = stat }: VerificationOptions = {},
+): Promise<MediaVerification> {
   let signature
   let fileSizeBytes
   try {
@@ -198,21 +220,26 @@ export async function verifyMediaFile(filePath, { probe = runFfprobe, fileStat =
   const cached = cache.get(filePath)
   if (cached?.signature === signature) return cached.result
 
-  const result = runWithProbeSlot(async () => analyzeProbe(await probe(filePath), { fileSizeBytes })).catch((error) => {
-    // execFile terminates timed-out probes with SIGTERM and no exit code.
-    const timedOut = error?.killed === true && error.signal === 'SIGTERM' && error.code === null
-    if (timedOut && cache.get(filePath)?.result === result) {
-      cache.delete(filePath)
-    }
-    return {
-      state: 'unavailable',
-      label: 'Verification unavailable',
-      summary: 'ffprobe could not inspect this file',
-      warnings: ['ffprobe could not inspect this file.'],
-    }
-  })
+  const result = runWithProbeSlot(async () => analyzeProbe(await probe(filePath), { fileSizeBytes }))
+    .catch((error: unknown): UnavailableVerification => {
+      // execFile terminates timed-out probes with SIGTERM and no exit code.
+      const timedOut = error && typeof error === 'object' && 'killed' in error && error.killed === true
+        && 'signal' in error && error.signal === 'SIGTERM' && 'code' in error && error.code === null
+      if (timedOut && cache.get(filePath)?.result === result) {
+        cache.delete(filePath)
+      }
+      return {
+        state: 'unavailable',
+        label: 'Verification unavailable',
+        summary: 'ffprobe could not inspect this file',
+        warnings: ['ffprobe could not inspect this file.'],
+      }
+    })
 
-  if (cache.size >= MAX_CACHE_ENTRIES && !cache.has(filePath)) cache.delete(cache.keys().next().value)
+  if (cache.size >= MAX_CACHE_ENTRIES && !cache.has(filePath)) {
+    const oldest = cache.keys().next()
+    if (!oldest.done) cache.delete(oldest.value)
+  }
   cache.set(filePath, { signature, result })
   return result
 }

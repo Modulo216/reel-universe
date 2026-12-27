@@ -11,7 +11,7 @@ const RELAY_DOWNLOAD_FIELDS = [
 
 type PromotionState = 'ready' | 'partial' | 'blocked' | 'empty' | 'promoted'
 
-type PlexIndex = { online: false } | { online: true; indexedPaths: ReadonlyMap<string, unknown> }
+export type PlexIndex = { online: false } | { online: true; indexedPaths: ReadonlyMap<string, unknown> }
 
 type RelayPlexStatus = {
   configured: boolean
@@ -21,19 +21,21 @@ type RelayPlexStatus = {
   error: string | null
 }
 
-type InspectedFile = {
+type VideoFileDetails = {
   index: number
   name: string
   relativePath: string
   size: number
   bytesCompleted: number
   destination: string
-  state: 'ready' | 'promoted' | 'conflict' | 'missing' | 'invalid'
   message: string
   plexState: 'not-linked' | 'unavailable' | 'indexed' | 'pending'
-  _source?: string
-  _destination?: string
 }
+
+export type InspectedFile = VideoFileDetails & (
+  | { state: 'ready' | 'promoted' | 'conflict'; _source: string; _destination: string }
+  | { state: 'missing' | 'invalid'; _source?: never; _destination?: never }
+)
 
 type RelayTorrentOptions = {
   rpc?: typeof transmissionRpc<'torrent-get'>

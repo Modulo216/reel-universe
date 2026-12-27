@@ -1,32 +1,36 @@
-import { link, lstat, mkdir, realpath, stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { createHash, randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { config } from './config.ts'
 import { findStorageMount } from './storage.ts'
-import { verifyMediaFile } from './media-verification.js'
+import { verifyMediaFile } from './media-verification.ts'
 import { findMovieSearchMatches, MOVIE_DIR } from './movie-library.ts'
 import { resolvePlaybackDestination } from './playback-devices.js'
 import { fetchPlexPoster, findPlexLibraryForFolder, isPlexPosterPath, playInPlex, plexRequest, plexWebMovieUrl } from './plex-playback.js'
-import { getRelayDownloads, hasCompletedDownload, plexFileState, publicPlexState, publicTorrent, readRelayTorrents } from './relay-torrents.ts'
+import {
+  analyzeVideoFile, isPathInside, MIN_VIDEO_SIZE, promoteSelectedFiles, settleCompletedTorrentFiles as settleTorrentFiles,
+} from './relay-promotion.ts'
+import { getRelayDownloads, publicPlexState, publicTorrent, readRelayTorrents } from './relay-torrents.ts'
 import { getTransmissionState, transmissionRpc } from './transmission.ts'
 import { TRANSMISSION_ACTIVITY_FIELDS } from './transmission-diagnostics.ts'
 
+export { isPromotionHardLink } from './relay-promotion.ts'
 export { evaluateRemovalClearance, getRelayDownloads, mapActiveDownload } from './relay-torrents.ts'
 export { transmissionRpc } from './transmission.ts'
 
 const { storageRoot: STORAGE_ROOT, storageUuid: EXPECTED_UUID, downloadDir: TORRENT_BASE } = config
-const MIN_VIDEO_SIZE = 300 * 1024 * 1024
-const VIDEO_EXTENSIONS = new Set(['.mkv', '.mp4', '.avi'])
 const CSRF_TOKEN = randomBytes(24).toString('base64url')
 const AUTO_PROMOTE_INTERVAL_MS = 15_000
 const TRANSMISSION_SEEDING = 6
 const LIBRARY_FIELDS = ['hashString', 'name', 'percentDone', 'downloadDir', 'files', 'fileStats', 'status', 'addedDate', 'doneDate']
 const POSTER_WINDOW_MS = 5 * 60_000
 
-let torrentBaseReal = null
 let plexCache = { expiresAt: 0, value: null }
 let libraryPosters = { expiresAt: 0, paths: new Map() }
-const autoPromotionInFlight = new Map()
+
+function invalidatePlexCache() {
+  plexCache = { expiresAt: 0, value: null }
+}
 
 function sendJson(response, statusCode, payload) {
   const body = JSON.stringify(payload)
@@ -128,80 +132,9 @@ async function getPlexState({ force = false } = {}) {
   return value
 }
 
-async function getTorrentBaseReal() {
-  if (!torrentBaseReal) torrentBaseReal = await realpath(TORRENT_BASE)
-  return torrentBaseReal
-}
-
-function isPathInside(parent, child) {
-  const relative = path.relative(parent, child)
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
-}
-
 function asArray(value) {
   if (Array.isArray(value)) return value
   return value ? [value] : []
-}
-
-export async function isPromotionHardLink(source, destination, destinationStat) {
-  try {
-    const [sourceStat, targetStat] = await Promise.all([lstat(source), destinationStat ?? lstat(destination)])
-    return sourceStat.isFile() && targetStat.isFile() && source !== destination
-      && sourceStat.dev === targetStat.dev && sourceStat.ino === targetStat.ino
-      && (await realpath(destination)) === destination
-  } catch {
-    return false
-  }
-}
-
-async function analyzeVideoFile(torrent, file, index, plex) {
-  const extension = path.extname(file.name).toLowerCase()
-  const fileStats = torrent.fileStats?.[index]
-  if (!VIDEO_EXTENSIONS.has(extension) || file.length <= MIN_VIDEO_SIZE || fileStats?.wanted === false) return null
-
-  const publicFile = {
-    index,
-    name: path.basename(file.name),
-    relativePath: file.name,
-    size: file.length,
-    bytesCompleted: file.bytesCompleted,
-    destination: path.join(MOVIE_DIR, path.basename(file.name)),
-    state: 'ready',
-    message: 'Ready to promote',
-    plexState: 'not-linked',
-  }
-
-  let source
-  try {
-    source = await realpath(path.resolve(torrent.downloadDir, file.name))
-    const safeBase = await getTorrentBaseReal()
-    if (!isPathInside(safeBase, source)) {
-      return { ...publicFile, state: 'invalid', message: 'Source path is outside the completed-torrents directory' }
-    }
-    if (!(await stat(source)).isFile()) {
-      return { ...publicFile, state: 'invalid', message: 'Source path is not a regular file' }
-    }
-  } catch {
-    return { ...publicFile, state: 'missing', message: 'Downloaded file is missing' }
-  }
-
-  const destination = publicFile.destination
-  try {
-    const destinationStat = await lstat(destination)
-    if (await isPromotionHardLink(source, destination, destinationStat)) {
-      return {
-        ...publicFile,
-        state: 'promoted',
-        message: 'Already promoted',
-        plexState: plexFileState(destination, plex),
-        _source: source,
-        _destination: destination,
-      }
-    }
-    return { ...publicFile, state: 'conflict', message: 'A different movie already uses this filename', _source: source, _destination: destination }
-  } catch {
-    return { ...publicFile, _source: source, _destination: destination }
-  }
 }
 
 export function getRelayTorrents(ids = undefined, {
@@ -210,11 +143,6 @@ export function getRelayTorrents(ids = undefined, {
   getPlex = getPlexState,
 } = {}) {
   return readRelayTorrents(ids, { rpc, settleFiles, getPlex })
-}
-
-async function getCompletedTorrents(ids = undefined) {
-  const result = await getRelayTorrents(ids)
-  return result.torrents
 }
 
 function isSeedingDownload(torrent) {
@@ -362,80 +290,8 @@ async function handleLibraryPlay(request, response) {
   return sendJson(response, 200, { status: 'choose-destination', browserUrl: await plexWebMovieUrl(media), tvs })
 }
 
-async function linkPromotionFile(file) {
-  const result = { index: file.index, name: file.name }
-  try {
-    await link(file._source, file._destination)
-    return { ...result, state: 'promoted', message: 'Promoted successfully.' }
-  } catch (error) {
-    if (error.code === 'EEXIST') {
-      if (await isPromotionHardLink(file._source, file._destination)) {
-        return { ...result, state: 'skipped', message: 'Already promoted.' }
-      }
-      return { ...result, state: 'error', message: 'A different movie already uses this filename.' }
-    }
-    return { ...result, state: 'error', message: error.message }
-  }
-}
-
-async function preparePromotionDestination() {
-  await mkdir(MOVIE_DIR, { recursive: true })
-  if (await realpath(MOVIE_DIR) !== MOVIE_DIR) throw new Error('The movies folder resolves to a different path.')
-}
-
-export function settleCompletedTorrentFiles(torrent, {
-  inspectFile = analyzeVideoFile,
-  verifyFile = verifyMediaFile,
-  promoteFile = linkPromotionFile,
-  prepareDestination = preparePromotionDestination,
-} = {}) {
-  if (!hasCompletedDownload(torrent)) return Promise.resolve({ files: [] })
-
-  const key = `${torrent.id}:${torrent.hashString}`
-  const pending = autoPromotionInFlight.get(key)
-  if (pending) return pending
-
-  const inspectFiles = async () => {
-    const inspected = await Promise.all((torrent.files || []).map((file, index) => (
-      inspectFile(torrent, file, index, null)
-    )))
-    return inspected.filter(Boolean)
-  }
-
-  // Relay and the background scan share the inspection through the final link check.
-  const work = (async () => {
-    const files = await inspectFiles()
-    const ready = files.filter((file) => file.state === 'ready' && file.bytesCompleted >= file.size)
-    if (!ready.length) return { files }
-
-    const verifications = await Promise.all(ready.map((file) => verifyFile(file._source)))
-    const eligible = ready.filter((_, index) => {
-      const state = verifications[index]?.state
-      return state === 'verified' || state === 'compatible'
-    })
-    if (!eligible.length) return { files }
-
-    try {
-      await prepareDestination()
-    } catch (error) {
-      return { files, error: error.message }
-    }
-
-    let firstFailure
-    for (const file of eligible) {
-      const result = await promoteFile(file)
-      if (result.state === 'promoted') {
-        plexCache = { expiresAt: 0, value: null }
-        console.info(`[Reel Relay] Automatically promoted file ${result.index} from torrent ${torrent.id}.`)
-      } else if (result.state === 'error' && !firstFailure) {
-        firstFailure = `Torrent ${torrent.id}, file ${result.index}: ${result.message}`
-      }
-    }
-    return { files: await inspectFiles(), error: firstFailure }
-  })().finally(() => autoPromotionInFlight.delete(key))
-
-  autoPromotionInFlight.set(key, work)
-  return work
+export function settleCompletedTorrentFiles(torrent, options) {
+  return settleTorrentFiles(torrent, { ...options, invalidatePlexCache })
 }
 
 export function startAutoPromotion() {
@@ -468,45 +324,6 @@ export function startAutoPromotion() {
   }
 
   void scan()
-}
-
-async function promoteSelectedFiles(torrentId, requestedIndexes) {
-  const mount = await getMountState()
-  if (!mount.mounted) throw Object.assign(new Error('The expected storage drive is not mounted.'), { statusCode: 409 })
-
-  const torrents = await getCompletedTorrents([torrentId])
-  if (torrents.length !== 1) throw Object.assign(new Error('Completed torrent not found.'), { statusCode: 404 })
-
-  const requested = new Set(requestedIndexes.map(Number).filter(Number.isInteger))
-  if (requested.size === 0) throw Object.assign(new Error('Select at least one video file.'), { statusCode: 400 })
-
-  await preparePromotionDestination()
-  const torrent = torrents[0]
-  const byIndex = new Map(torrent.files.map((file) => [file.index, file]))
-  const results = []
-
-  for (const index of requested) {
-    const file = byIndex.get(index)
-    if (!file) {
-      results.push({ index, state: 'error', message: 'This file is not eligible for promotion.' })
-      continue
-    }
-    if (file.state === 'promoted') {
-      results.push({ index, name: file.name, state: 'skipped', message: 'Already promoted.' })
-      continue
-    }
-    if (file.state !== 'ready') {
-      results.push({ index, name: file.name, state: 'error', message: file.message })
-      continue
-    }
-
-    results.push(await linkPromotionFile(file))
-  }
-
-  const promoted = results.filter((result) => result.state === 'promoted').length
-  const failed = results.filter((result) => result.state === 'error').length
-  plexCache = { expiresAt: 0, value: null }
-  return { torrentId, promoted, failed, results }
 }
 
 export async function removeTorrentAndData(hashString, { rpc = transmissionRpc, getMount = getMountState } = {}) {
@@ -624,7 +441,9 @@ export async function handleRelayApi(request, response, url) {
       if (!Number.isInteger(body.torrentId) || !Array.isArray(body.fileIndexes)) {
         return sendJson(response, 400, { error: 'torrentId and fileIndexes are required.' })
       }
-      const result = await promoteSelectedFiles(body.torrentId, body.fileIndexes)
+      const result = await promoteSelectedFiles(body.torrentId, body.fileIndexes, {
+        getMount: getMountState, getTorrents: getRelayTorrents, invalidatePlexCache,
+      })
       return sendJson(response, result.failed ? 207 : 200, result)
     }
 
