@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'vitest'
 import { config } from '../server/config.ts'
-import { fetchPlexPoster } from '../server/plex-playback.js'
+import { fetchPlexPoster } from '../server/plex-playback.ts'
 import { getLibraryItems, getRadarLibraryMatches, indexPlexMedia, resolveRadarMoviePlayback } from '../server/relay.js'
 
 test('Reel Library lists complete seeding files newest first and resolves Plex versions by path', async () => {
@@ -100,6 +100,25 @@ test('Radar can play the exact duplicate file without a Transmission entry', asy
 
   await rm(extended)
   await assert.rejects(resolveRadarMoviePlayback(playbackMatches[0].id, deps), { statusCode: 404 })
+})
+
+test('preserves Plex version indexes and marks offsets unknown after a malformed part', () => {
+  const indexedPaths = new Map()
+  indexPlexMedia(indexedPaths, {
+    ratingKey: 123,
+    Media: [
+      null,
+      { Part: [
+        { file: '/media/first.mkv', duration: '30' },
+        { file: '/media/second.mkv', duration: 10 },
+        false,
+        { file: '/media/last.mkv' },
+      ] },
+    ],
+  })
+  assert.deepEqual([...indexedPaths.values()].map(({ ratingKey, mediaIndex, offset }) => [ratingKey, mediaIndex, offset]), [
+    ['123', 1, 0], ['123', 1, 30], ['123', 1, null],
+  ])
 })
 
 test('requests only Plex thumbnail paths and keeps the token in the upstream header', async () => {

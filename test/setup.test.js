@@ -19,7 +19,7 @@ test('TV setup asks only for a unique ID and preserves existing settings and pai
   const directory = await workspace(t)
   const file = path.join(directory, 'playback-tvs.json')
   const key = path.join(directory, 'playback-living-room.key')
-  const existing = { id: 'living-room', mac: '02:00:00:00:00:01', plexClientId: 'plex-living-room' }
+  const existing = { id: 'living-room', label: 'Legacy label', mac: '02:00:00:00:00:01', plexClientId: 'plex-living-room' }
   const concurrent = { id: 'office', mac: '02:00:00:00:00:03', plexClientId: 'plex-office' }
   await writeFile(file, JSON.stringify([existing]), { mode: 0o600 })
   await writeFile(key, 'fixture-pairing', { mode: 0o600 })

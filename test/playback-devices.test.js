@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { discoverPlaybackTvs, playbackPairingFile, resolvePlaybackDestination } from '../server/playback-devices.js'
+import { discoverPlaybackTvs, playbackPairingFile, resolvePlaybackDestination } from '../server/playback-devices.ts'
 
 const devices = [
   { id: 'living-room', label: 'Living Room', mac: '44:11:00:00:00:01', plexClientId: 'plex-living-room' },
@@ -59,6 +59,7 @@ test('offers the configured TV choices when the browser cannot be identified as 
     [],
     [{ ...entry, lladdr: '12:34:56:78:90:ab' }],
     [{ ...entry, state: ['FAILED'] }],
+    [{ ...entry, state: 'REACHABLE' }],
     [entry, { ...entry, lladdr: devices[1].mac }],
   ]) {
     assert.deepEqual(await resolvePlaybackDestination(address, {

@@ -52,8 +52,10 @@ Verification on Node.js 24.23.0. `npm run check` passed both type checks, all 10
 
 ## 6. Plex playback and TV discovery
 
-- [ ] Convert `server/plex-playback.js` and type the Plex client, library, queue, and poster data actually used, along with the LG launch and pairing messages. Verify browser links, poster proxy behavior, warm and cold startup, and the client lookup retry window.
-- [ ] Convert `server/playback-devices.js` and validate saved TV entries and the input used for discovery. Confirm that an existing `playback-tvs.json` and pairing keys still work, and that a DHCP address change keeps playback on the right TV. Scope setup CLI entrypoint changes to Batch 9.
+- [x] Converted Plex playback and library indexing to TypeScript. The schemas in `server/schemas/plex.ts` and `server/schemas/ssap.ts` validate clients, media, queues, poster paths, and LG messages. Invalid media rows keep their original positions so Plex version indexes and multipart offsets stay accurate. Verified browser links, poster proxy behavior, warm and cold startup, and bounded client lookup retries. [Plex Media Server API](https://developer.plex.tv/pms/), [LG webOS reference client](https://github.com/ConnectSDK/Connect-SDK-Android-Core/blob/master/src/com/connectsdk/service/webos/WebOSTVServiceSocketClient.java).
+- [x] Converted TV discovery and moved saved device and neighbor record validation into `server/schemas/playback-devices.ts`. Setup preserves legacy fields when saving registrations. Playback resolves the destination using the configured MAC and Plex client ID after an IP change. Both setup commands still use their existing JavaScript entrypoints. [Linux neighbor table documentation](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html).
+
+Verification on Node.js 24.23.0. `npm run check` passed both type checks, all 105 tests across 18 files, and the Vite build. A native Node smoke test used loopback Plex and certificate-verified WSS fixtures. It confirmed separate playback targets, reuse of a saved pairing key, write permissions for a new key, warm and cold launch timing, browser links, and poster delivery.
 
 ## 7. HTTP requests and public API types
 

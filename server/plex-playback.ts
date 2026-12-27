@@ -1,9 +1,13 @@
 import { X509Certificate } from 'node:crypto'
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
-import path from 'node:path'
+import type { RequestOptions } from 'node:https'
 import WebSocket from 'ws'
 import { APP_VERSION, config } from './config.ts'
-import { playbackPairingFile } from './playback-devices.js'
+import { playbackPairingFile } from './playback-devices.ts'
+import type { PlaybackTarget } from './playback-devices.ts'
+import { plexClientsResponseSchema, plexIdentityResponseSchema, plexPosterPathSchema, plexQueueResponseSchema } from './schemas/plex.ts'
+import { ssapAppListSchema, ssapAppStateSchema, ssapMessageSchema } from './schemas/ssap.ts'
+import type { SsapMessage } from './schemas/ssap.ts'
 
 const { ssapCertFile: SSAP_CERT_FILE, plexApiUrl: PLEX_BASE_URL, plexTokenFile: PLEX_TOKEN_FILE, plexPlaybackUrl } = config
 const PLEX_CLIENT_ID = 'reel-universe'
@@ -14,7 +18,7 @@ const PLEX_REQUEST_TIMEOUT_MS = 8_000
 const MAX_POSTER_BYTES = 1024 * 1024
 
 let requestSequence = Math.floor(Date.now() / 1000) % 2_000_000_000
-const playbackRuns = new Set()
+const playbackRuns = new Set<string>()
 
 const SSAP_MANIFEST = {
   manifestVersion: 1,
@@ -22,12 +26,32 @@ const SSAP_MANIFEST = {
   permissions: ['LAUNCH', 'READ_APP_STATUS', 'READ_INSTALLED_APPS', 'READ_RUNNING_APPS'],
 }
 
-function playbackError(message, statusCode = 502) {
+type PlexRequestOptions = {
+  method?: string
+  query?: Record<string, string | number | boolean | undefined>
+  token?: string
+  targetClient?: string
+  timeoutMs?: number
+  fetchImpl?: typeof fetch
+}
+
+type PlaybackMedia = { ratingKey: string; mediaIndex: number; offset?: number }
+type PlaybackTiming = {
+  requestPlex: typeof plexRequest
+  wait: (milliseconds: number) => Promise<void>
+  now: () => number
+}
+type PlaybackOptions = Partial<PlaybackTiming> & {
+  launchPlex?: typeof launchPlexViaSsap
+  readToken?: typeof readPlexToken
+}
+
+function playbackError(message: string, statusCode = 502) {
   return Object.assign(new Error(message), { statusCode })
 }
 
-function delay(milliseconds) {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds))
+function delay(milliseconds: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, milliseconds))
 }
 
 function nextCommandId() {
@@ -35,22 +59,22 @@ function nextCommandId() {
   return String(requestSequence)
 }
 
-async function readClientKey(keyFile) {
+async function readClientKey(keyFile: URL) {
   try {
     return (await readFile(keyFile, 'utf8')).trim()
   } catch (error) {
-    if (error.code === 'ENOENT') return ''
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return ''
     throw error
   }
 }
 
-async function saveClientKey(keyFile, key) {
+async function saveClientKey(keyFile: URL, key: string) {
   await mkdir(new URL('.', keyFile), { recursive: true, mode: 0o700 })
   await writeFile(keyFile, `${key}\n`, { mode: 0o600 })
   await chmod(keyFile, 0o600)
 }
 
-function responseError(message) {
+function responseError(message: SsapMessage) {
   if (message.type === 'error') return playbackError(`LG SSAP error: ${message.error || 'unknown error'}`)
   if (message.payload?.returnValue === false) {
     return playbackError(`LG SSAP request failed: ${message.payload.errorText || message.payload.errorCode || 'unknown error'}`)
@@ -59,15 +83,21 @@ function responseError(message) {
 }
 
 class SsapClient {
-  constructor(socket) {
+  private readonly socket: WebSocket
+  private readonly pending = new Map<string, {
+    resolve: (payload: unknown) => void
+    reject: (error: Error) => void
+    timer: ReturnType<typeof setTimeout>
+  }>()
+  private sequence = 0
+
+  constructor(socket: WebSocket) {
     this.socket = socket
-    this.pending = new Map()
-    this.sequence = 0
   }
 
-  request(uri, payload = {}, timeoutMs = 8_000) {
+  request(uri: string, payload: Record<string, unknown> = {}, timeoutMs = 8_000) {
     const id = `reel-library-${++this.sequence}`
-    return new Promise((resolve, reject) => {
+    return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
         reject(playbackError(`LG SSAP request timed out: ${uri}`, 504))
@@ -82,7 +112,8 @@ class SsapClient {
     })
   }
 
-  handleMessage(message) {
+  handleMessage(message: SsapMessage) {
+    if (!message.id) return
     const pending = this.pending.get(message.id)
     if (!pending) return
     clearTimeout(pending.timer)
@@ -102,13 +133,14 @@ class SsapClient {
   }
 }
 
-async function connectSsap(tv) {
+async function connectSsap(tv: PlaybackTarget) {
   const keyFile = playbackPairingFile(tv.id)
   const [clientKey, certificate] = await Promise.all([readClientKey(keyFile), readFile(SSAP_CERT_FILE)])
   const fingerprint = new X509Certificate(certificate).fingerprint256
 
-  return new Promise((resolve, reject) => {
-    const socket = new WebSocket(`wss://${tv.address}:3001`, {
+  return new Promise<SsapClient>((resolve, reject) => {
+    // ws forwards these options to Node's HTTPS client.
+    const options: RequestOptions & { handshakeTimeout: number } = {
       ca: certificate,
       allowPartialTrustChain: true,
       rejectUnauthorized: true,
@@ -116,7 +148,8 @@ async function connectSsap(tv) {
         peer.fingerprint256 === fingerprint ? undefined : new Error('LG SSAP certificate does not match the configured certificate.')
       ),
       handshakeTimeout: 8_000,
-    })
+    }
+    const socket = new WebSocket(`wss://${tv.address}:3001`, options)
     const client = new SsapClient(socket)
     let settled = false
     let prompted = false
@@ -133,7 +166,7 @@ async function connectSsap(tv) {
       ))
     }, clientKey ? 12_000 : 45_000)
 
-    const fail = (error) => {
+    const fail = (error: Error) => {
       if (settled) return
       settled = true
       clearTimeout(timeout)
@@ -154,11 +187,12 @@ async function connectSsap(tv) {
     })
 
     socket.addEventListener('message', async (event) => {
-      let message
+      let message: SsapMessage
       try {
-        message = JSON.parse(String(event.data))
+        message = ssapMessageSchema.parse(JSON.parse(String(event.data)))
       } catch {
-        fail(playbackError('LG TV returned an unreadable SSAP response.'))
+        if (settled) client.close()
+        else fail(playbackError('LG TV returned an unreadable SSAP response.'))
         return
       }
 
@@ -178,7 +212,8 @@ async function connectSsap(tv) {
         try {
           if (newKey !== clientKey) await saveClientKey(keyFile, newKey)
         } catch (saveError) {
-          fail(playbackError(`Could not save the LG pairing key: ${saveError.message}`))
+          const message = saveError instanceof Error ? saveError.message : String(saveError)
+          fail(playbackError(`Could not save the LG pairing key: ${message}`))
           return
         }
         if (!settled) {
@@ -206,39 +241,38 @@ async function connectSsap(tv) {
   })
 }
 
-export function findPlexApp(apps) {
-  return (Array.isArray(apps) ? apps : []).find((app) => {
+export function findPlexApp(apps: unknown) {
+  const parsed = ssapAppListSchema.safeParse(apps)
+  if (!parsed.success) return null
+  return parsed.data.find((app) => {
     const searchable = [app.id, app.title, app.name].filter(Boolean).join(' ')
     return /\bplex\b/i.test(searchable)
   }) || null
 }
 
-export function findPlexLibraryForFolder(sections, folder) {
-  return [sections ?? []].flat().find((section) => [section?.Location ?? []].flat().some((location) => (
-    typeof location?.path === 'string' && path.resolve(location.path) === folder
-  )))
-}
-
-export async function launchPlexViaSsap(tv) {
+export async function launchPlexViaSsap(tv: PlaybackTarget) {
   const client = await connectSsap(tv)
 
   try {
     const list = await client.request('ssap://com.webos.applicationManager/listApps')
-    const plexApp = findPlexApp(list.apps)
+    const plexApp = findPlexApp(list && typeof list === 'object' && 'apps' in list ? list.apps : undefined)
     if (!plexApp?.id) throw playbackError('The Plex application was not found on the LG TV.')
 
     let coldStart = true
     try {
-      const preLaunchState = await client.request('ssap://system.launcher/getAppState', { id: plexApp.id })
-      coldStart = !preLaunchState.running
+      const state = ssapAppStateSchema.safeParse(await client.request('ssap://system.launcher/getAppState', { id: plexApp.id }))
+      if (!state.success) throw playbackError('LG returned an invalid Plex app state.')
+      coldStart = !state.data.running
     } catch (error) {
-      if (!/403 access denied/i.test(error.message)) throw error
+      if (!(error instanceof Error && /403 access denied/i.test(error.message))) throw error
     }
     await client.request('ssap://system.launcher/launch', { id: plexApp.id })
     await delay(1_000)
 
-    const appState = await client.request('ssap://system.launcher/getAppState', { id: plexApp.id })
-    if (!appState.running || !appState.visible) throw playbackError('Plex did not come to the foreground on the LG TV.')
+    const appState = ssapAppStateSchema.safeParse(await client.request('ssap://system.launcher/getAppState', { id: plexApp.id }))
+    if (!appState.success || !appState.data.running || !appState.data.visible) {
+      throw playbackError('Plex did not come to the foreground on the LG TV.')
+    }
     return { coldStart }
   } finally {
     client.close()
@@ -251,17 +285,17 @@ async function readPlexToken() {
   return token
 }
 
-export function isPlexPosterPath(value) {
-  return typeof value === 'string' && /^\/library\/metadata\/\d+\/thumb(?:\/\d+)?$/.test(value)
+export function isPlexPosterPath(value: unknown): value is string {
+  return plexPosterPathSchema.safeParse(value).success
 }
 
-export async function fetchPlexPoster(posterPath, { fetchImpl = fetch, readToken = readPlexToken } = {}) {
+export async function fetchPlexPoster(posterPath: unknown, { fetchImpl = fetch, readToken = readPlexToken } = {}) {
   if (!isPlexPosterPath(posterPath)) throw playbackError('Poster not found.', 404)
 
   const url = new URL('/photo/:/transcode', PLEX_BASE_URL)
   url.search = new URLSearchParams({
     url: posterPath, width: '400', height: '600', format: 'jpg', upscale: '0',
-  })
+  }).toString()
   const response = await fetchImpl(url, {
     headers: { Accept: 'image/jpeg', 'X-Plex-Token': await readToken() },
     redirect: 'error',
@@ -275,7 +309,7 @@ export async function fetchPlexPoster(posterPath, { fetchImpl = fetch, readToken
   }
 
   let size = 0
-  const chunks = []
+  const chunks: Uint8Array[] = []
   for await (const chunk of response.body) {
     size += chunk.length
     if (size > MAX_POSTER_BYTES) throw playbackError('Plex poster is too large.')
@@ -285,18 +319,18 @@ export async function fetchPlexPoster(posterPath, { fetchImpl = fetch, readToken
   return Buffer.concat(chunks, size)
 }
 
-export async function plexRequest(pathname, {
+export async function plexRequest(pathname: string, {
   method = 'GET',
   query = {},
   token,
   targetClient,
   timeoutMs = PLEX_REQUEST_TIMEOUT_MS,
   fetchImpl = fetch,
-} = {}) {
+}: PlexRequestOptions = {}): Promise<unknown> {
   const url = new URL(pathname, PLEX_BASE_URL)
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, String(value))
 
-  const headers = {
+  const headers: Record<string, string> = {
     Accept: 'application/json',
     'X-Plex-Token': token ?? await readPlexToken(),
     'X-Plex-Client-Identifier': PLEX_CLIENT_ID,
@@ -316,7 +350,7 @@ export async function plexRequest(pathname, {
   })
 
   const text = await response.text()
-  let payload = null
+  let payload: unknown = null
   if (text) {
     try { payload = JSON.parse(text) } catch { payload = text }
   }
@@ -324,7 +358,14 @@ export async function plexRequest(pathname, {
   return payload
 }
 
-async function waitForTargetPlexClient({ targetClient, token, requestPlex, wait, now }) {
+export function parsePlexClients(payload: unknown) {
+  const parsed = plexClientsResponseSchema.safeParse(payload)
+  return parsed.success ? parsed.data.MediaContainer.Server : []
+}
+
+async function waitForTargetPlexClient({ targetClient, token, requestPlex, wait, now }: PlaybackTiming & {
+  targetClient: string; token: string
+}) {
   const deadline = now() + PLEX_CLIENT_READY_ATTEMPTS * PLEX_CLIENT_POLL_INTERVAL_MS
   for (let attempt = 1; attempt <= PLEX_CLIENT_READY_ATTEMPTS; attempt += 1) {
     const remainingMs = Math.ceil(deadline - now())
@@ -332,11 +373,9 @@ async function waitForTargetPlexClient({ targetClient, token, requestPlex, wait,
 
     try {
       const clients = await requestPlex('/clients', { token, timeoutMs: Math.min(PLEX_REQUEST_TIMEOUT_MS, remainingMs) })
-      const servers = clients?.MediaContainer?.Server
-      const available = Array.isArray(servers) ? servers : servers ? [servers] : []
-      if (available.some((client) => client.machineIdentifier === targetClient)) return
+      if (parsePlexClients(clients).some((client) => client.machineIdentifier === targetClient)) return
     } catch (error) {
-      if (error?.name !== 'TimeoutError') throw error
+      if (!(error instanceof Error && error.name === 'TimeoutError')) throw error
     }
 
     if (attempt === PLEX_CLIENT_READY_ATTEMPTS || deadline - now() <= PLEX_CLIENT_POLL_INTERVAL_MS) break
@@ -345,26 +384,25 @@ async function waitForTargetPlexClient({ targetClient, token, requestPlex, wait,
   throw playbackError('Plex on the LG TV did not become ready after launch.', 504)
 }
 
-async function plexMachineIdentifier(requestPlex, token) {
-  const identity = await requestPlex('/identity', { token })
-  const machineIdentifier = identity?.MediaContainer?.machineIdentifier
-  if (typeof machineIdentifier !== 'string' || !machineIdentifier) throw playbackError('Plex did not return a server identifier.')
-  return machineIdentifier
+async function plexMachineIdentifier(requestPlex: typeof plexRequest, token?: string) {
+  const identity = plexIdentityResponseSchema.safeParse(await requestPlex('/identity', { token }))
+  if (!identity.success) throw playbackError('Plex did not return a server identifier.')
+  return identity.data.MediaContainer.machineIdentifier
 }
 
-export async function plexWebMovieUrl({ ratingKey }, { requestPlex = plexRequest } = {}) {
+export async function plexWebMovieUrl({ ratingKey }: Pick<PlaybackMedia, 'ratingKey'>, { requestPlex = plexRequest } = {}) {
   const machineIdentifier = await plexMachineIdentifier(requestPlex)
   const key = encodeURIComponent(`/library/metadata/${ratingKey}`)
   return `${plexPlaybackUrl.origin}/web/index.html#!/server/${encodeURIComponent(machineIdentifier)}/details?key=${key}`
 }
 
-async function runPlayback({ ratingKey, mediaIndex, offset = 0 }, tv, {
+async function runPlayback({ ratingKey, mediaIndex, offset = 0 }: PlaybackMedia, tv: PlaybackTarget, {
   launchPlex = launchPlexViaSsap,
   requestPlex = plexRequest,
   readToken = readPlexToken,
   wait = delay,
   now = () => performance.now(),
-} = {}) {
+}: PlaybackOptions = {}) {
   const token = String(await readToken()).trim()
   if (!token) throw playbackError('The Plex token file is empty.')
   const machineIdentifier = await plexMachineIdentifier(requestPlex, token)
@@ -384,8 +422,9 @@ async function runPlayback({ ratingKey, mediaIndex, offset = 0 }, tv, {
       repeat: 0,
     },
   })
-  const queueId = queue?.MediaContainer?.playQueueID
-  if (!queueId) throw playbackError('Plex did not return a play queue ID.')
+  const parsedQueue = plexQueueResponseSchema.safeParse(queue)
+  if (!parsedQueue.success) throw playbackError('Plex did not return a play queue ID.')
+  const queueId = parsedQueue.data.MediaContainer.playQueueID
 
   await requestPlex('/player/playback/playMedia', {
     token,
@@ -408,7 +447,7 @@ async function runPlayback({ ratingKey, mediaIndex, offset = 0 }, tv, {
   return { ok: true }
 }
 
-export async function playInPlex(media, tv, options) {
+export async function playInPlex(media: PlaybackMedia, tv: PlaybackTarget, options?: PlaybackOptions) {
   if (playbackRuns.has(tv.id)) throw playbackError('Plex is already starting playback on this TV.', 409)
   playbackRuns.add(tv.id)
   try {

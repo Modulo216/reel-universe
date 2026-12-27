@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { parseArgs, promisify } from 'node:util'
 import { CONFIG_FILE, DEFAULT_PLEX_TOKEN_FILE, PROJECT_ROOT, WEBOS_DOWNLOAD_PATH, WEBOS_PACKAGE_FILE, readConfig } from '../server/config.ts'
 import { validateRecommendedFeedUrl } from '../server/feed.ts'
-import { findPlexLibraryForFolder } from '../server/plex-playback.js'
+import { findPlexLibraryForFolder, parsePlexSections } from '../server/plex-library.ts'
 import { transmissionEnvelopeSchema, transmissionResultSchemas } from '../server/schemas/transmission.ts'
 import { findStorageMount } from '../server/storage.ts'
 
@@ -147,8 +147,7 @@ export async function checkPlexLibrary(settings) {
       await response.body?.cancel()
       return inaccessible
     }
-    const { MediaContainer } = await response.json()
-    const section = findPlexLibraryForFolder(MediaContainer?.Directory, settings.movieDir)
+    const section = findPlexLibraryForFolder(parsePlexSections(await response.json()), settings.movieDir)
     if (!section) return ['Plex', false, `Add ${settings.movieDir} to a Plex library using the same path.`]
     return ['Plex', true]
   } catch {

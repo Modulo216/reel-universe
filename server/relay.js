@@ -5,8 +5,9 @@ import { config } from './config.ts'
 import { findStorageMount } from './storage.ts'
 import { verifyMediaFile } from './media-verification.ts'
 import { findMovieSearchMatches, MOVIE_DIR } from './movie-library.ts'
-import { resolvePlaybackDestination } from './playback-devices.js'
-import { fetchPlexPoster, findPlexLibraryForFolder, isPlexPosterPath, playInPlex, plexRequest, plexWebMovieUrl } from './plex-playback.js'
+import { resolvePlaybackDestination } from './playback-devices.ts'
+import { getPlexState, invalidatePlexCache } from './plex-library.ts'
+import { fetchPlexPoster, playInPlex, plexWebMovieUrl } from './plex-playback.ts'
 import {
   analyzeVideoFile, isPathInside, MIN_VIDEO_SIZE, promoteSelectedFiles, settleCompletedTorrentFiles as settleTorrentFiles,
 } from './relay-promotion.ts'
@@ -14,6 +15,7 @@ import { getRelayDownloads, publicPlexState, publicTorrent, readRelayTorrents } 
 import { getTransmissionState, transmissionRpc } from './transmission.ts'
 import { TRANSMISSION_ACTIVITY_FIELDS } from './transmission-diagnostics.ts'
 
+export { indexPlexMedia } from './plex-library.ts'
 export { isPromotionHardLink } from './relay-promotion.ts'
 export { evaluateRemovalClearance, getRelayDownloads, mapActiveDownload } from './relay-torrents.ts'
 export { transmissionRpc } from './transmission.ts'
@@ -25,12 +27,7 @@ const TRANSMISSION_SEEDING = 6
 const LIBRARY_FIELDS = ['hashString', 'name', 'percentDone', 'downloadDir', 'files', 'fileStats', 'status', 'addedDate', 'doneDate']
 const POSTER_WINDOW_MS = 5 * 60_000
 
-let plexCache = { expiresAt: 0, value: null }
 let libraryPosters = { expiresAt: 0, paths: new Map() }
-
-function invalidatePlexCache() {
-  plexCache = { expiresAt: 0, value: null }
-}
 
 function sendJson(response, statusCode, payload) {
   const body = JSON.stringify(payload)
@@ -45,96 +42,6 @@ function sendJson(response, statusCode, payload) {
 async function getMountState() {
   const { uuid, source } = await findStorageMount(STORAGE_ROOT)
   return { mounted: Boolean(EXPECTED_UUID && uuid === EXPECTED_UUID), uuid, source, expectedUuid: EXPECTED_UUID || null }
-}
-
-async function getPlexIndexedPaths(sectionKey) {
-  const indexedPaths = new Map()
-  const pageSize = 200
-  let start = 0
-
-  for (let page = 0; page < 50; page += 1) {
-    const payload = await plexRequest(`/library/sections/${sectionKey}/all`, {
-      query: { 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': pageSize },
-    })
-    const container = payload.MediaContainer || {}
-    const metadata = asArray(container.Metadata)
-
-    indexPlexMedia(indexedPaths, metadata)
-
-    const total = Number(container.totalSize ?? container.size ?? metadata.length)
-    start += metadata.length
-    if (metadata.length === 0 || start >= total) break
-  }
-
-  return indexedPaths
-}
-
-export function indexPlexMedia(indexedPaths, metadata) {
-  for (const item of metadata) {
-    const ratingKey = String(item.ratingKey ?? '')
-    const posterPath = isPlexPosterPath(item.thumb) && item.thumb.split('/')[3] === ratingKey ? item.thumb : null
-    for (const [mediaIndex, media] of asArray(item.Media).entries()) {
-      let offset = 0
-      for (const part of asArray(media.Part)) {
-        if (typeof part.file === 'string' && path.isAbsolute(part.file)) {
-          indexedPaths.set(path.resolve(part.file), {
-            ratingKey: /^\d+$/.test(ratingKey) ? ratingKey : null,
-            mediaIndex,
-            offset,
-            title: item.title,
-            year: item.year,
-            posterPath,
-          })
-        }
-        const duration = Number(part.duration)
-        offset = offset !== null && Number.isFinite(duration) && duration > 0 ? offset + duration : null
-      }
-    }
-  }
-}
-
-async function getPlexState({ force = false } = {}) {
-  const cached = plexCache
-  if (!force && cached.value && cached.expiresAt > Date.now()) return cached.value
-
-  let value
-  try {
-    const payload = await plexRequest('/library/sections')
-    const sections = asArray(payload.MediaContainer?.Directory)
-    const section = findPlexLibraryForFolder(sections, MOVIE_DIR)
-      || sections.find((candidate) => candidate.type === 'movie')
-
-    if (!section) throw new Error('No Plex movie library was found.')
-    const indexedPaths = await getPlexIndexedPaths(section.key)
-    value = {
-      configured: true,
-      online: true,
-      libraryKey: String(section.key),
-      libraryTitle: section.title || 'Movies',
-      scanning: Boolean(Number(section.refreshing)),
-      indexedPaths,
-      error: null,
-    }
-  } catch (error) {
-    value = {
-      configured: error.code !== 'ENOENT',
-      online: false,
-      libraryKey: null,
-      libraryTitle: null,
-      scanning: false,
-      indexedPaths: new Map(),
-      error: error.code === 'ENOENT' ? 'Plex token is not configured.' : error.message,
-    }
-  }
-
-  // A lookup that starts before promotion must not repopulate the invalidated cache.
-  if (plexCache === cached) plexCache = { expiresAt: Date.now() + 20_000, value }
-  return value
-}
-
-function asArray(value) {
-  if (Array.isArray(value)) return value
-  return value ? [value] : []
 }
 
 export function getRelayTorrents(ids = undefined, {

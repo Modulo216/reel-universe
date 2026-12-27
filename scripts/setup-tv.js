@@ -6,8 +6,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   discoverPlaybackTvs, isPlaybackDeviceId, MAX_PLAYBACK_DEVICE_ID_LENGTH, PLAYBACK_DEVICES_FILE,
   readPlaybackDevices, validatePlaybackDevices,
-} from '../server/playback-devices.js'
-import { plexRequest } from '../server/plex-playback.js'
+} from '../server/playback-devices.ts'
+import { parsePlexClients, plexRequest } from '../server/plex-playback.ts'
 
 async function appendDevices(file, additions) {
   const directory = path.dirname(file)
@@ -19,7 +19,6 @@ async function appendDevices(file, additions) {
   })
   try {
     const devices = await readPlaybackDevices(file)
-    validatePlaybackDevices(devices)
     const updated = [...devices, ...additions]
     validatePlaybackDevices(updated)
     const staging = await mkdtemp(path.join(directory, '.playback-tvs-'))
@@ -51,7 +50,6 @@ export async function registerPlaybackTvs(tvs, {
   ask, log = console.log, file = fileURLToPath(PLAYBACK_DEVICES_FILE),
 }) {
   const existing = await readPlaybackDevices(file)
-  validatePlaybackDevices(existing)
   const additions = []
   const usedIds = new Set(existing.map(({ id }) => id))
 
@@ -87,8 +85,8 @@ export async function registerPlaybackTvs(tvs, {
 async function main() {
   if (!stdin.isTTY) throw new Error('Run npm run setup:tv in an interactive terminal on the Reel Universe server.')
   console.log('Looking for LG TVs with Plex open…')
-  const payload = await plexRequest('/clients')
-  const tvs = await discoverPlaybackTvs([payload?.MediaContainer?.Server ?? []].flat())
+  const clients = parsePlexClients(await plexRequest('/clients'))
+  const tvs = await discoverPlaybackTvs(clients)
   if (!tvs.length) throw new Error('No LG TVs could be matched to an active Plex client. Open the native Plex app on a TV on the same IPv4 LAN, then try again.')
 
   const terminal = createInterface({ input: stdin, output: stdout })
