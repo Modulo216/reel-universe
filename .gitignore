@@ -1,9 +1,9 @@
 # Private configuration
 /config/*
 !/config/.gitkeep
+!/config/reel.env.example
 .env
 .env.*
-!.env.example
 
 # npm dependencies and Vite output
 node_modules/

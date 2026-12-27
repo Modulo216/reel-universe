@@ -39,7 +39,7 @@ export async function createSetupConfig({
     REEL_STORAGE_UUID: uuid || '',
     PLEX_TOKEN_FILE: tokenPath === DEFAULT_PLEX_TOKEN_FILE ? tokenPath : baseline.plexTokenFile,
   }
-  const template = await readFile(new URL('../.env.example', import.meta.url), 'utf8')
+  const template = await readFile(new URL('../config/reel.env.example', import.meta.url), 'utf8')
   const content = template.replace(/^(?:# )?([A-Z][A-Z0-9_]*)=.*$/gm, (line, key) => {
     const value = env[key] ?? defaults[key]
     return value === undefined ? line : `${key}=${quotedSetting(value)}`

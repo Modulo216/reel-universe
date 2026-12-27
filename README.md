@@ -9,10 +9,27 @@ A self-hosted media dashboard for discovering releases, managing Transmission do
 
 ## Views
 
-- **Radar** is the default landing experience. It loads the private Recommended feed, refreshes it every five minutes while visible, supports category-scoped movie and TV searches, and can send a selected release directly to Transmission. Searches rank by title and year, then AV fit. Reel Certified picks appear first on title-only searches. When a search specifies a year, results from that year keep their priority. The Recommended feed keeps its original order.
-- **Relay** manages completed downloads and hard-links selected or automatically verified files into `/storage/movies`. Removing a torrent and its download data preserves any movie links.
-- **Library** shows completed videos that Transmission is currently seeding, newest first. It displays ffprobe details and the Reel Verified watermark. You can open a promoted movie in Plex Web once Plex indexes it.
-- **Reel Verified** requires 1080p–4K, HEVC or AV1, 10/12-bit, E-AC-3, 5.1+, a file size of 10 GB or less, and no compatibility warnings. TrueHD is flagged for playback review.
+The screenshots use fictional titles and cover art.
+
+### Radar
+
+Radar is the default landing experience. It loads the private Recommended feed, refreshes it every five minutes while visible, supports category-scoped movie and TV searches, and can send a selected release directly to Transmission. Searches rank by title and year, then AV fit. Reel Certified picks appear first on title-only searches. When a search specifies a year, results from that year keep their priority. The Recommended feed keeps its original order.
+
+![Reel Radar search results with movie posters and the three Reel Certified picks](docs/screenshots/radar.webp)
+
+### Relay
+
+Relay manages completed downloads and hard-links selected or automatically verified files into `/storage/movies`. Removing a torrent and its download data preserves any movie links.
+
+![Reel Relay showing an active download, promotion controls, and the Reel Cleared section](docs/screenshots/relay.webp)
+
+### Library
+
+Library shows completed videos that Transmission is currently seeding, newest first. It displays ffprobe details and the Reel Verified watermark. You can open a promoted movie in Plex Web once Plex indexes it.
+
+![Reel Library poster cards with video and audio details and Reel Verified watermarks](docs/screenshots/library.webp)
+
+**Reel Verified** requires 1080p–4K, HEVC or AV1, 10/12-bit, E-AC-3, 5.1+, a file size of 10 GB or less, and no compatibility warnings. TrueHD is flagged for playback review.
 
 The standalone Reel Radar V1 MVP remains available at Git tag `v1.0.0`.
 
@@ -39,7 +56,7 @@ The standalone Reel Radar V1 MVP remains available at Git tag `v1.0.0`.
 - `server/index.js` — unified API, static server, and LAN access controls
 - `scripts/` — server setup, start/stop, and deployment scripts
 - `certs/` contains the bundled LG webOS certificate.
-- `config/` contains local settings and credentials. Git ignores its contents.
+- `config/` contains the tracked `reel.env.example` template and ignored local settings and credentials.
 - `run/` contains the PID, logs, and staged deployment history. Git ignores it.
 
 ## Server setup
@@ -57,7 +74,7 @@ npm ci
 npm run setup
 ```
 
-Setup creates `config/reel.env` only when it is missing. It can show `CHECK` on the first run while you are still adding credentials. On a fresh install it records the mounted drive's UUID and detects the host's LAN address if there is only one candidate. If the drive was unmounted on the first run, set `REEL_STORAGE_UUID` after mounting it. Use `findmnt -n -M /storage -o UUID` with your configured mount point. If the address is unclear, set `REEL_PUBLIC_HOST` or `REEL_PUBLIC_URL` to an address your browser can reach.
+Setup uses `config/reel.env.example` to create `config/reel.env` when it is missing. It can show `CHECK` on the first run while you are still adding credentials. On a fresh install it records the mounted drive's UUID and detects the host's LAN address if there is only one candidate. If the drive was unmounted on the first run, set `REEL_STORAGE_UUID` after mounting it. Use `findmnt -n -M /storage -o UUID` with your configured mount point. If the address is unclear, set `REEL_PUBLIC_HOST` or `REEL_PUBLIC_URL` to an address your browser can reach.
 
 Create these credential files manually in `config/` on the server. Save a single line per file and set each file's mode to `600`.
 
@@ -120,4 +137,4 @@ REEL_DEPLOY_HOST=media-user@media-host.local npm run deploy
 
 The server keeps serving the current release while the new build transfers into `run/deploy.*`. After validation, it stops Reel Universe, saves the previous release in that directory, and starts the new one. The server restores the previous release if activation or its local health check fails. Check `activation.log` in the deployment directory if the SSH connection drops during activation.
 
-The deployment preserves the server's `config/`, `run/`, `node_modules/`, and packaged webOS apps. Install any changed runtime dependencies on the server before deploying. `REEL_DEPLOY_DIR` defaults to `/storage/apps/reel-universe`. Set `REEL_HEALTH_URL` if the deploy client needs a different URL for the health check.
+The deployment updates `config/reel.env.example` and preserves the server's private configuration, `run/`, `node_modules/`, and packaged webOS apps. Install any changed runtime dependencies on the server before deploying. `REEL_DEPLOY_DIR` defaults to `/storage/apps/reel-universe`. Set `REEL_HEALTH_URL` if the deploy client needs a different URL for the health check.

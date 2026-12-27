@@ -50,11 +50,12 @@ printf 'Transferring the new release to %s while Reel Universe is running...\n' 
 rsync -az --human-readable --itemize-changes -e "ssh ${SSH_OPTIONS[*]}" \
   --exclude '/.git' \
   --exclude '.DS_Store' \
-  --include '/.env.example' \
   --exclude '/.env' \
   --exclude '/.env.*' \
   --exclude '/node_modules' \
-  --exclude '/config' \
+  --include '/config/' \
+  --include '/config/reel.env.example' \
+  --exclude '/config/**' \
   --exclude '/run' \
   --exclude '/packages' \
   "$PROJECT_DIR/" "$DEPLOY_HOST:$WORK_DIR/release/"

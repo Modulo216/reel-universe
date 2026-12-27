@@ -32,8 +32,8 @@ check_service_pid() {
 
 restore_release() {
   local entry name
-  for entry in "${release_entries[@]}"; do
-    name=${entry##*/}
+  for name in "${release_entries[@]}"; do
+    entry="$RELEASE_DIR/$name"
     if [[ ! -e "$entry" && ! -L "$entry" ]]; then
       mv -T -- "$PROJECT_DIR/$name" "$entry" || return
     fi
@@ -88,14 +88,23 @@ if [[ ! -s "$RELEASE_DIR/dist/index.html" || ! -s "$RELEASE_DIR/server/index.js"
   exit 1
 fi
 
-release_entries=("$RELEASE_DIR"/*)
-for entry in "${release_entries[@]}"; do
-  case "${entry##*/}" in
-    .env.example) ;;
-    config|run|node_modules|packages|.git|.env|.env.*)
+template="$RELEASE_DIR/config/reel.env.example"
+config_entries=("$RELEASE_DIR/config/"*)
+if [[ -L "$RELEASE_DIR/config" || ${#config_entries[@]} != 1 || ! -f "$template" || ! -s "$template" || -L "$template" ]]; then
+  printf 'The staged config directory must contain only reel.env.example.\n' >&2
+  exit 1
+fi
+
+release_entries=()
+for entry in "$RELEASE_DIR"/*; do
+  name=${entry##*/}
+  case "$name" in
+    config) release_entries+=(config/reel.env.example) ;;
+    run|node_modules|packages|.git|.env|.env.*)
       printf 'The staged release unexpectedly contains %s.\n' "${entry##*/}" >&2
       exit 1
       ;;
+    *) release_entries+=("$name") ;;
   esac
 done
 
@@ -125,6 +134,7 @@ if [[ -d "$PROJECT_DIR/dist/assets" && -d "$RELEASE_DIR/dist/assets" ]]; then
 fi
 
 mkdir -- "$BACKUP_DIR"
+mkdir -p -- "$PROJECT_DIR/config" "$BACKUP_DIR/config"
 check_service_pid
 PHASE=stopping
 "$PROJECT_DIR/scripts/stop.sh" 9>&-
@@ -135,8 +145,8 @@ if curl -s --max-time 2 "$LOCAL_HEALTH_URL" >/dev/null; then
 fi
 
 PHASE=installing
-for entry in "${release_entries[@]}"; do
-  name=${entry##*/}
+for name in "${release_entries[@]}"; do
+  entry="$RELEASE_DIR/$name"
   live="$PROJECT_DIR/$name"
   if [[ -e "$live" || -L "$live" ]]; then mv -T -- "$live" "$BACKUP_DIR/$name"; fi
   mv -T -- "$entry" "$live"
