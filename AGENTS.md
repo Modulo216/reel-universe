@@ -13,7 +13,7 @@ Use Node.js 24 or later and run commands from the repository root.
 - `npm ci` installs the locked dependencies.
 - `npm start` runs the API and serves the built frontend. For hot reload, also run `npm run dev` and open the Vite URL. Vite proxies `/api` to the backend.
 - `npm run build` writes the production frontend to `dist/`.
-- `npm run check` runs server syntax checks, Vitest, and the Vite build. GitHub Actions runs this command on pull requests and pushes to `main`.
+- `npm run typecheck` checks TypeScript in Node and Vue. `npm run check` also runs server syntax checks, Vitest, and the Vite build. GitHub Actions runs the full check on pull requests and pushes to `main`.
 
 ## Coding Style
 
@@ -21,7 +21,7 @@ Match nearby code. Use two-space indentation, single quotes, and omit trailing s
 
 ## Testing
 
-Name suites `test/<feature>.test.js`. Run all suites with `npm test` or a focused suite with `npm test -- test/relay-remove.test.js`. Cover changed behavior and relevant failure paths using temporary files and mocked service responses. For UI changes, verify keyboard or TV remote focus as applicable.
+Name suites `test/<feature>.test.js` or `test/<feature>.test.ts`. Run all suites with `npm test` or a focused suite with `npm test -- test/relay-remove.test.js`. Cover changed behavior and relevant failure paths using temporary files and mocked service responses. For UI changes, verify keyboard or TV remote focus as applicable.
 
 ## Commits and Pull Requests
 

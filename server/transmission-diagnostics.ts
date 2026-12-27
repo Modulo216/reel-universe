@@ -1,10 +1,31 @@
 import { readFile } from 'node:fs/promises'
 
-export const TRANSMISSION_ACTIVITY_FIELDS = ['id', 'status', 'rateDownload', 'peersConnected', 'peersSendingToUs']
+export const TRANSMISSION_ACTIVITY_FIELDS = ['id', 'status', 'rateDownload', 'peersConnected', 'peersSendingToUs'] as const
 const SECTOR_BYTES = 512
 const DOWNLOADING = 4
 
-export function summarizeTorrentActivity(torrents) {
+type TorrentActivity = Record<(typeof TRANSMISSION_ACTIVITY_FIELDS)[number], number>
+
+type StorageIoSample = {
+  atMs: number
+  device: string
+  deviceId: string
+  reads: number
+  readSectors: number
+  readMs: number
+  writes: number
+  writeSectors: number
+  writeMs: number
+  requestsInFlight: number
+  busyMs: number
+}
+
+type StorageIoOptions = {
+  read?: (path: string, encoding: 'utf8') => Promise<string>
+  now?: () => number
+}
+
+export function summarizeTorrentActivity(torrents: readonly TorrentActivity[]) {
   return {
     sampledAtMs: Date.now(),
     downloadBytesPerSecond: torrents.reduce((total, torrent) => total + torrent.rateDownload, 0),
@@ -21,7 +42,10 @@ export function summarizeTorrentActivity(torrents) {
   }
 }
 
-export async function sampleStorageIo(mountPath, { read = readFile, now = () => performance.now() } = {}) {
+export async function sampleStorageIo(
+  mountPath: string,
+  { read = readFile, now = () => performance.now() }: StorageIoOptions = {},
+): Promise<StorageIoSample | null> {
   try {
     const [mounts, disks] = await Promise.all([
       read('/proc/self/mountinfo', 'utf8'),
@@ -56,7 +80,7 @@ export async function sampleStorageIo(mountPath, { read = readFile, now = () => 
   }
 }
 
-export function describeStorageIo(before, after) {
+export function describeStorageIo(before: StorageIoSample | null, after: StorageIoSample | null) {
   if (!before || !after || before.deviceId !== after.deviceId) return null
   const intervalMs = after.atMs - before.atMs
   if (intervalMs <= 0) return null

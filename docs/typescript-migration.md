@@ -5,7 +5,7 @@ Temporary tracker for `feature/typescript-migration`, based on `v4.1.0` (`774a19
 ## Baseline
 
 - [x] Confirm the JavaScript baseline. On Node.js 24.23.0, `npm run check` passed all 94 tests across 15 files and built the frontend with Vite.
-- [ ] Recheck the baseline when implementation starts if the branch has moved. Record the commit and any differences here.
+- [x] Rechecked the baseline at `80ed693` before Batch 1. Node.js 24.23.0 passed the same 94 tests across 15 files and the Vite build.
 
 ## Approach
 
@@ -16,8 +16,10 @@ Temporary tracker for `feature/typescript-migration`, based on `v4.1.0` (`774a19
 
 ## 1. Toolchain and pilot
 
-- [ ] Add TypeScript, Node type definitions, and `vue-tsc` as development dependencies. Add `npm run typecheck` to `npm run check` so the existing GitHub workflow runs it on the pull request.
-- [ ] Pilot a small server module and a browser helper, such as `server/transmission-diagnostics.js` and `src/relay-downloads.js`. Let Vitest discover both `.test.js` and `.test.ts` files while tests move over. Run one server module directly with Node 24 to verify the runtime path alongside the Vitest and Vite paths.
+- [x] Added TypeScript 6.0.3, Node 24 type definitions, and `vue-tsc` 3.4.5 as development dependencies. `npm run typecheck` checks the strict Node and Vue projects and runs as part of `npm run check`.
+- [x] Converted `server/transmission-diagnostics.ts` and `src/relay-downloads.ts`. Moved the two existing progress-helper tests into a `.test.ts` suite and verified mixed Vitest discovery. The staged release preflight checks both server extensions.
+
+Verification on Node.js 24.23.0. A clean `npm ci` and `npm run check` passed both type checks, all 94 tests across 16 files, and the Vite build targeting `chrome68`. Native Node ran the diagnostics against fixtures and started Reel Universe from the JavaScript entrypoint. The built page and Relay progress endpoint returned HTTP 200 with a local Transmission fixture. ShellCheck and Bash syntax validation passed for the staged release script.
 
 ## 2. Configuration and storage
 

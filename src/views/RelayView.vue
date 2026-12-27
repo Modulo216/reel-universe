@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'v
 import ReelToast from '../components/ReelToast.vue'
 import RefreshButton from '../components/RefreshButton.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
-import { needsFastDownloadRefresh, normalizedDownloadPercent } from '../relay-downloads.js'
+import { needsFastDownloadRefresh, normalizedDownloadPercent } from '../relay-downloads.ts'
 import { moveViewTab } from '../view-navigation.js'
 
 const emit = defineEmits(['navigate'])

@@ -9,7 +9,7 @@ import { resolvePlaybackDestination } from './playback-devices.js'
 import { fetchPlexPoster, findPlexLibraryForFolder, isPlexPosterPath, playInPlex, plexRequest, plexWebMovieUrl } from './plex-playback.js'
 import {
   describeStorageIo, sampleStorageIo, summarizeTorrentActivity, TRANSMISSION_ACTIVITY_FIELDS,
-} from './transmission-diagnostics.js'
+} from './transmission-diagnostics.ts'
 
 const { storageRoot: STORAGE_ROOT, storageUuid: EXPECTED_UUID, downloadDir: TORRENT_BASE, transmissionRpcUrl } = config
 const MIN_VIDEO_SIZE = 300 * 1024 * 1024

@@ -11,7 +11,8 @@
     "package:webos": "node scripts/setup.js --webos-package",
     "start": "node server/index.js",
     "test": "vitest run",
-    "check": "node --check server/index.js && node --check server/av-fit.js && node --check server/feed.js && node --check server/media-verification.js && node --check server/playback-devices.js && node --check server/plex-playback.js && node --check server/relay.js && node --check server/radar-transmission.js && npm test && vite build",
+    "typecheck": "tsc -p tsconfig.node.json && vue-tsc -p tsconfig.app.json",
+    "check": "node --check server/index.js && node --check server/av-fit.js && node --check server/feed.js && node --check server/media-verification.js && node --check server/playback-devices.js && node --check server/plex-playback.js && node --check server/relay.js && node --check server/radar-transmission.js && npm run typecheck && npm test && vite build",
     "predeploy": "npm run check",
     "deploy": "./scripts/deploy.sh"
   },
@@ -21,8 +22,11 @@
     "ws": "8.23.4"
   },
   "devDependencies": {
+    "@types/node": "24.19.5",
     "@vitejs/plugin-vue": "6.1.1",
+    "typescript": "6.0.3",
     "vite": "8.4.4",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "vue-tsc": "3.4.5"
   }
 }

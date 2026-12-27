@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { transmissionRpc } from '../server/relay.js'
-import { describeStorageIo, sampleStorageIo, TRANSMISSION_ACTIVITY_FIELDS } from '../server/transmission-diagnostics.js'
+import { describeStorageIo, sampleStorageIo, TRANSMISSION_ACTIVITY_FIELDS } from '../server/transmission-diagnostics.ts'
 
 test('measures I/O on the disk mounted at /storage across an RPC window', async () => {
   const mounts = '20 1 179:2 / / rw - ext4 /dev/mmcblk0p2 rw\n21 20 8:1 / /storage rw - ext4 /dev/sda1 rw'

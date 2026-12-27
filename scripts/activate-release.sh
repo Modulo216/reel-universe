@@ -126,7 +126,7 @@ for (const name of Object.keys(dependencies || {})) {
   }
 }
 NODE
-for file in "$RELEASE_DIR"/server/*.js; do "$NODE_BINARY" --check "$file"; done
+for file in "$RELEASE_DIR"/server/*.{js,ts}; do "$NODE_BINARY" --check "$file"; done
 
 # Keep immutable assets that an already-open page may still request.
 if [[ -d "$PROJECT_DIR/dist/assets" && -d "$RELEASE_DIR/dist/assets" ]]; then
