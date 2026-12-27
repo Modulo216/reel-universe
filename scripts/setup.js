@@ -8,6 +8,7 @@ import { parseArgs, promisify } from 'node:util'
 import { CONFIG_FILE, DEFAULT_PLEX_TOKEN_FILE, PROJECT_ROOT, WEBOS_DOWNLOAD_PATH, WEBOS_PACKAGE_FILE, readConfig } from '../server/config.ts'
 import { validateRecommendedFeedUrl } from '../server/feed.ts'
 import { findPlexLibraryForFolder } from '../server/plex-playback.js'
+import { transmissionEnvelopeSchema, transmissionResultSchemas } from '../server/schemas/transmission.ts'
 import { findStorageMount } from '../server/storage.ts'
 
 const exec = promisify(execFile)
@@ -123,7 +124,11 @@ async function transmissionResponds(url) {
       headers['X-Transmission-Session-Id'] = session
       response = await request()
     }
-    if (response.ok) return (await response.json()).result === 'success'
+    if (response.ok) {
+      const payload = transmissionEnvelopeSchema.safeParse(await response.json())
+      return payload.success && payload.data.result === 'success'
+        && transmissionResultSchemas['session-get'].safeParse(payload.data.arguments ?? {}).success
+    }
     await response.body?.cancel()
   } catch {}
   return false

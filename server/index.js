@@ -7,7 +7,7 @@ import { rankAvFitResults } from './av-fit.ts'
 import { buildFeedUrl, parseRssFeed, validateRecommendedFeedUrl } from './feed.ts'
 import { APP_VERSION, config, PROJECT_ROOT, WEBOS_DOWNLOAD_PATH, WEBOS_PACKAGE_FILE } from './config.ts'
 import { createRadarPosterLookup, radarPosterIdentity, readTmdbToken } from './radar-posters.ts'
-import { addRadarTorrent } from './radar-transmission.js'
+import { addRadarTorrent } from './radar-transmission.ts'
 import { getRadarLibraryMatches, handleRelayApi, startAutoPromotion } from './relay.js'
 
 const DIST_DIR = path.join(PROJECT_ROOT, 'dist')

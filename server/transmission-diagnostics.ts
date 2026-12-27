@@ -4,7 +4,7 @@ export const TRANSMISSION_ACTIVITY_FIELDS = ['id', 'status', 'rateDownload', 'pe
 const SECTOR_BYTES = 512
 const DOWNLOADING = 4
 
-type TorrentActivity = Record<(typeof TRANSMISSION_ACTIVITY_FIELDS)[number], number>
+export type TorrentActivity = Record<(typeof TRANSMISSION_ACTIVITY_FIELDS)[number], number>
 
 type StorageIoSample = {
   atMs: number

@@ -38,8 +38,10 @@ Verification on Node.js 24.23.0. `npm run check` passed both type checks, all 99
 
 ## 4. Transmission and Relay reads
 
-- [ ] Define typed request and response shapes for the Transmission RPC methods Reel Universe uses. Validate the response envelope and fields each caller needs while preserving the session-ID handshake and timeout diagnostics. Convert the Radar-to-Transmission handoff after the shared RPC types are available.
-- [ ] Type Relay's status, torrent summaries, active downloads, and clearance state. Work through `server/relay.js` a section at a time. Keep progress updates independent of the completed-torrent scan, and verify that incomplete downloads and promoted torrents still land in the correct sections.
+- [x] Added a shared TypeScript client for session status, torrent reads, Radar handoff, and removal. The Zod definitions in `server/schemas/transmission.ts` validate the response envelope and consumed fields. A missing or malformed torrent list surfaces an RPC error. The client retains the Transmission 4 request format, session-ID handshake, and timeout diagnostics. [Transmission 4.1 RPC specification](https://github.com/transmission/transmission/blob/4.1.5/docs/rpc-spec.md).
+- [x] Moved Relay's typed status projection, completed summaries, active downloads, and clearance checks into `server/relay-torrents.ts`. The progress endpoint reads Transmission independently of completed-file inspection and Plex indexing.
+
+Verification on Node.js 24.23.0. `npm run check` passed both type checks, all 101 tests across 18 files, and the Vite build. A native server smoke test used local Transmission and Plex fixtures to verify session negotiation, live progress during a held Plex check, indexed and pending promotion states, clearance, and status. Existing tests also passed for timeout diagnostics, Radar handoff, setup, and manual removal.
 
 ## 5. Media verification and promotion
 

@@ -1,15 +1,17 @@
-import { transmissionRpc } from './relay.js'
+import { transmissionRpc } from './transmission.ts'
 import { findMovieLibraryMatches } from './movie-library.ts'
 import { config } from './config.ts'
 
 const MAX_TORRENT_BYTES = 10 * 1024 * 1024
 const ALLOWED_HOSTS = new Set(['iptorrents.com', 'www.iptorrents.com'])
 
-function httpError(message, statusCode) {
+type RadarSource = { title: string; sourceUrl: string }
+
+function httpError(message: string, statusCode: number) {
   return Object.assign(new Error(message), { statusCode })
 }
 
-export async function downloadTorrentMetainfo(sourceUrl, { fetchImpl = fetch } = {}) {
+export async function downloadTorrentMetainfo(sourceUrl: string, { fetchImpl = fetch } = {}) {
   let url
   try {
     url = new URL(sourceUrl)
@@ -47,11 +49,11 @@ export async function downloadTorrentMetainfo(sourceUrl, { fetchImpl = fetch } =
   return buffer.toString('base64')
 }
 
-export async function addRadarTorrent(source, {
+export async function addRadarTorrent(source: RadarSource, {
   allowLibraryDuplicate = false,
   findMatches = findMovieLibraryMatches,
   fetchImpl = fetch,
-  rpc = transmissionRpc,
+  rpc = transmissionRpc<'torrent-add'>,
 } = {}) {
   if (!allowLibraryDuplicate) {
     let matches
@@ -60,7 +62,7 @@ export async function addRadarTorrent(source, {
     } catch {
       throw httpError('The movies folder could not be checked. Make sure the storage drive is available and try again.', 503)
     }
-    if (matches.length) return { status: 'library-match', matches }
+    if (matches.length) return { status: 'library-match' as const, matches }
   }
 
   const metainfo = await downloadTorrentMetainfo(source.sourceUrl, { fetchImpl })
@@ -76,7 +78,7 @@ export async function addRadarTorrent(source, {
   if (!torrent) throw httpError('Transmission did not confirm the torrent handoff.', 502)
 
   return {
-    status: added ? 'added' : 'duplicate',
+    status: added ? 'added' as const : 'duplicate' as const,
     torrent: {
       id: torrent.id,
       name: torrent.name || source.title,

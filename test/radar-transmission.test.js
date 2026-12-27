@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { config } from '../server/config.ts'
-import { addRadarTorrent } from '../server/radar-transmission.js'
+import { addRadarTorrent } from '../server/radar-transmission.ts'
 
 const source = {
   sourceUrl: 'https://iptorrents.com/download/example',

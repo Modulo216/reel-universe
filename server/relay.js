@@ -7,55 +7,26 @@ import { verifyMediaFile } from './media-verification.js'
 import { findMovieSearchMatches, MOVIE_DIR } from './movie-library.ts'
 import { resolvePlaybackDestination } from './playback-devices.js'
 import { fetchPlexPoster, findPlexLibraryForFolder, isPlexPosterPath, playInPlex, plexRequest, plexWebMovieUrl } from './plex-playback.js'
-import {
-  describeStorageIo, sampleStorageIo, summarizeTorrentActivity, TRANSMISSION_ACTIVITY_FIELDS,
-} from './transmission-diagnostics.ts'
+import { getRelayDownloads, hasCompletedDownload, plexFileState, publicPlexState, publicTorrent, readRelayTorrents } from './relay-torrents.ts'
+import { getTransmissionState, transmissionRpc } from './transmission.ts'
+import { TRANSMISSION_ACTIVITY_FIELDS } from './transmission-diagnostics.ts'
 
-const { storageRoot: STORAGE_ROOT, storageUuid: EXPECTED_UUID, downloadDir: TORRENT_BASE, transmissionRpcUrl } = config
+export { evaluateRemovalClearance, getRelayDownloads, mapActiveDownload } from './relay-torrents.ts'
+export { transmissionRpc } from './transmission.ts'
+
+const { storageRoot: STORAGE_ROOT, storageUuid: EXPECTED_UUID, downloadDir: TORRENT_BASE } = config
 const MIN_VIDEO_SIZE = 300 * 1024 * 1024
 const VIDEO_EXTENSIONS = new Set(['.mkv', '.mp4', '.avi'])
 const CSRF_TOKEN = randomBytes(24).toString('base64url')
 const AUTO_PROMOTE_INTERVAL_MS = 15_000
 const TRANSMISSION_SEEDING = 6
 const LIBRARY_FIELDS = ['hashString', 'name', 'percentDone', 'downloadDir', 'files', 'fileStats', 'status', 'addedDate', 'doneDate']
-const RELAY_DOWNLOAD_FIELDS = [
-  ...TRANSMISSION_ACTIVITY_FIELDS, 'name', 'percentDone', 'totalSize', 'eta', 'leftUntilDone',
-  'isStalled', 'error', 'errorString', 'addedDate', 'activityDate',
-]
 const POSTER_WINDOW_MS = 5 * 60_000
 
-function configuredThreshold(value, fallback) {
-  const parsed = Number(value)
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback
-}
-
-const REEL_CLEAR_SEED_DAYS = config.clearSeedDays
-const REEL_CLEAR_RATIO = config.clearRatio
-
-let transmissionSessionId = ''
-let lastTorrentActivity = null
 let torrentBaseReal = null
 let plexCache = { expiresAt: 0, value: null }
 let libraryPosters = { expiresAt: 0, paths: new Map() }
 const autoPromotionInFlight = new Map()
-
-export function evaluateRemovalClearance(torrent, promotionState, {
-  seedDays = REEL_CLEAR_SEED_DAYS,
-  ratio = REEL_CLEAR_RATIO,
-} = {}) {
-  const seedSecondsThreshold = configuredThreshold(seedDays, REEL_CLEAR_SEED_DAYS) * 86_400
-  const ratioThreshold = configuredThreshold(ratio, REEL_CLEAR_RATIO)
-  const seedTimeMet = Math.max(0, Number(torrent?.secondsSeeding) || 0) >= seedSecondsThreshold
-  const ratioMet = Math.max(0, Number(torrent?.uploadRatio) || 0) >= ratioThreshold
-  const eligible = promotionState === 'promoted' && (seedTimeMet || ratioMet)
-
-  return {
-    eligible,
-    seedTimeMet,
-    ratioMet,
-    reason: eligible ? (seedTimeMet && ratioMet ? 'both' : (seedTimeMet ? 'seed-time' : 'ratio')) : null,
-  }
-}
 
 function sendJson(response, statusCode, payload) {
   const body = JSON.stringify(payload)
@@ -70,78 +41,6 @@ function sendJson(response, statusCode, payload) {
 async function getMountState() {
   const { uuid, source } = await findStorageMount(STORAGE_ROOT)
   return { mounted: Boolean(EXPECTED_UUID && uuid === EXPECTED_UUID), uuid, source, expectedUuid: EXPECTED_UUID || null }
-}
-
-async function logTransmissionTimeout(method, startedAt, storageBefore) {
-  const at = new Date()
-  const elapsedMs = Math.round(performance.now() - startedAt)
-  const last = lastTorrentActivity
-  const [before, after] = await Promise.all([storageBefore, sampleStorageIo(STORAGE_ROOT)])
-  console.warn('[Reel Universe] Transmission RPC timeout', JSON.stringify({
-    at: at.toISOString(),
-    method,
-    elapsedMs,
-    transmission: last && {
-      sampledAt: new Date(last.sampledAtMs).toISOString(),
-      ageMs: Math.max(0, at.getTime() - last.sampledAtMs),
-      downloadBytesPerSecond: last.downloadBytesPerSecond,
-      peerConnections: last.peerConnections,
-      sendingPeers: last.sendingPeers,
-      activeDownloads: last.activeDownloads,
-    },
-    disk: describeStorageIo(before, after),
-  }))
-}
-
-export async function transmissionRpc(method, args = {}) {
-  const startedAt = performance.now()
-  const storageBefore = sampleStorageIo(STORAGE_ROOT)
-  let signal
-  const request = () => {
-    signal = AbortSignal.timeout(7_000)
-    return fetch(transmissionRpcUrl.href, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(transmissionSessionId ? { 'X-Transmission-Session-Id': transmissionSessionId } : {}),
-      },
-      body: JSON.stringify({ method, arguments: args }),
-      signal,
-    })
-  }
-
-  try {
-    let response = await request()
-    if (response.status === 409) {
-      transmissionSessionId = response.headers.get('x-transmission-session-id') || ''
-      if (!transmissionSessionId) throw new Error('Transmission did not provide an RPC session ID.')
-      response = await request()
-    }
-
-    if (!response.ok) throw new Error(`Transmission RPC returned HTTP ${response.status}.`)
-    const payload = await response.json()
-    if (payload.result !== 'success') throw new Error(payload.result || 'Transmission RPC request failed.')
-    const result = payload.arguments || {}
-    if (method === 'torrent-get' && args.ids === undefined && Array.isArray(result.torrents)
-      && result.torrents.every((torrent) => TRANSMISSION_ACTIVITY_FIELDS.every((field) => Number.isFinite(torrent?.[field])))) {
-      lastTorrentActivity = summarizeTorrentActivity(result.torrents)
-    }
-    return result
-  } catch (error) {
-    if (error.name === 'TimeoutError' || signal?.reason?.name === 'TimeoutError') {
-      void logTransmissionTimeout(method, startedAt, storageBefore)
-    }
-    throw error
-  }
-}
-
-async function getTransmissionState() {
-  try {
-    const session = await transmissionRpc('session-get')
-    return { online: true, version: session.version || null }
-  } catch (error) {
-    return { online: false, version: null, error: error.message }
-  }
 }
 
 async function getPlexIndexedPaths(sectionKey) {
@@ -229,16 +128,6 @@ async function getPlexState({ force = false } = {}) {
   return value
 }
 
-function publicPlexState(plex) {
-  return {
-    configured: plex.configured,
-    online: plex.online,
-    libraryTitle: plex.libraryTitle,
-    scanning: plex.scanning,
-    error: plex.error,
-  }
-}
-
 async function getTorrentBaseReal() {
   if (!torrentBaseReal) torrentBaseReal = await realpath(TORRENT_BASE)
   return torrentBaseReal
@@ -263,11 +152,6 @@ export async function isPromotionHardLink(source, destination, destinationStat) 
   } catch {
     return false
   }
-}
-
-function plexFileState(destination, plex) {
-  if (!plex?.online) return 'unavailable'
-  return plex.indexedPaths.has(path.resolve(destination)) ? 'indexed' : 'pending'
 }
 
 async function analyzeVideoFile(torrent, file, index, plex) {
@@ -320,130 +204,12 @@ async function analyzeVideoFile(torrent, file, index, plex) {
   }
 }
 
-function analyzeTorrent(torrent, inspected, plex) {
-  const files = inspected.map((file) => (file.state === 'promoted'
-    ? { ...file, plexState: plexFileState(file.destination, plex) }
-    : file))
-  const promotedCount = files.filter((file) => file.state === 'promoted').length
-  const plexIndexedCount = files.filter((file) => file.plexState === 'indexed').length
-  const readyCount = files.filter((file) => file.state === 'ready').length
-  const conflictCount = files.filter((file) => file.state === 'conflict').length
-
-  let promotionState = 'ready'
-  if (files.length === 0) promotionState = 'empty'
-  else if (promotedCount === files.length) promotionState = 'promoted'
-  else if (promotedCount > 0) promotionState = 'partial'
-  else if (readyCount === 0 && conflictCount > 0) promotionState = 'blocked'
-
-  const removalClearance = evaluateRemovalClearance(torrent, promotionState)
-
-  return {
-    id: torrent.id,
-    hashString: torrent.hashString,
-    name: torrent.name,
-    percentDone: torrent.percentDone,
-    status: torrent.status,
-    downloadDir: torrent.downloadDir,
-    totalSize: torrent.totalSize,
-    addedDate: torrent.addedDate,
-    doneDate: torrent.doneDate,
-    secondsSeeding: torrent.secondsSeeding,
-    uploadRatio: torrent.uploadRatio,
-    uploadedEver: torrent.uploadedEver,
-    rateUpload: torrent.rateUpload,
-    promotionState,
-    removalClearance,
-    promotedCount,
-    plexIndexedCount,
-    plexSyncState: promotedCount === 0 ? 'not-linked' : (plexIndexedCount === promotedCount ? 'indexed' : 'pending'),
-    readyCount,
-    conflictCount,
-    files,
-  }
-}
-
-function publicFile(file) {
-  const { _source, _destination, ...safeFile } = file
-  return safeFile
-}
-
-function publicTorrent(torrent) {
-  return { ...torrent, files: torrent.files.map(publicFile) }
-}
-
-export function mapActiveDownload(torrent) {
-  const percentDone = Math.min(1, Math.max(0, Number(torrent?.percentDone) || 0))
-  const totalSize = Math.max(0, Number(torrent?.totalSize) || 0)
-  const reportedRemaining = Number(torrent?.leftUntilDone)
-  const remainingSize = Number.isFinite(reportedRemaining) && reportedRemaining >= 0
-    ? Math.min(totalSize || reportedRemaining, reportedRemaining)
-    : Math.max(0, Math.round(totalSize * (1 - percentDone)))
-  const eta = Number(torrent?.eta)
-
-  return {
-    id: torrent.id,
-    name: torrent.name,
-    status: Number(torrent.status) || 0,
-    percentDone,
-    totalSize,
-    downloadedSize: Math.max(0, totalSize - remainingSize),
-    remainingSize,
-    rateDownload: Math.max(0, Number(torrent.rateDownload) || 0),
-    etaSeconds: Number.isFinite(eta) && eta >= 0 ? eta : null,
-    peersConnected: Math.max(0, Number(torrent.peersConnected) || 0),
-    isStalled: Boolean(torrent.isStalled),
-    errorCode: Number(torrent.error) || 0,
-    error: String(torrent.errorString || ''),
-    addedDate: Math.max(0, Number(torrent.addedDate) || 0),
-    activityDate: Math.max(0, Number(torrent.activityDate) || 0),
-  }
-}
-
-function hasCompletedDownload(torrent) {
-  return torrent.percentDone >= 1 && !(torrent.leftUntilDone > 0)
-}
-
-function activeDownloads(torrents) {
-  const downloadRank = { 4: 0, 3: 1, 2: 2, 1: 3, 0: 4 }
-  return torrents.filter((torrent) => !hasCompletedDownload(torrent)).map(mapActiveDownload).sort((first, second) => (
-    (downloadRank[first.status] ?? 5) - (downloadRank[second.status] ?? 5)
-    || second.rateDownload - first.rateDownload
-    || second.addedDate - first.addedDate
-  ))
-}
-
-export async function getRelayDownloads({ rpc = transmissionRpc } = {}) {
-  const { torrents = [] } = await rpc('torrent-get', { fields: RELAY_DOWNLOAD_FIELDS })
-  return activeDownloads(torrents)
-}
-
-export async function getRelayTorrents(ids = undefined, {
-  rpc = transmissionRpc,
+export function getRelayTorrents(ids = undefined, {
+  rpc,
   settleFiles = settleCompletedTorrentFiles,
   getPlex = getPlexState,
 } = {}) {
-  const fields = [
-    ...RELAY_DOWNLOAD_FIELDS,
-    'hashString',
-    'downloadDir',
-    'files',
-    'fileStats',
-    'doneDate',
-    'secondsSeeding',
-    'uploadRatio',
-    'uploadedEver',
-    'rateUpload',
-  ]
-  const args = { fields, ...(ids ? { ids } : {}) }
-  const { torrents = [] } = await rpc('torrent-get', args)
-  const completed = torrents.filter(hasCompletedDownload).sort((first, second) => second.doneDate - first.doneDate)
-  const settled = await Promise.all(completed.map((torrent) => settleFiles(torrent)))
-  const plex = await getPlex()
-  const analyzed = completed.map((torrent, index) => analyzeTorrent(torrent, settled[index].files, plex))
-
-  const rank = { ready: 0, partial: 1, blocked: 2, empty: 3, promoted: 4 }
-  analyzed.sort((first, second) => (rank[first.promotionState] - rank[second.promotionState]) || (second.doneDate - first.doneDate))
-  return { torrents: analyzed, downloads: activeDownloads(torrents) }
+  return readRelayTorrents(ids, { rpc, settleFiles, getPlex })
 }
 
 async function getCompletedTorrents(ids = undefined) {
