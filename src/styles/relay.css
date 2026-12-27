@@ -395,19 +395,21 @@ main {
   background: color-mix(in srgb, var(--accent) 9%, transparent);
   font-size: 18px;
   font-weight: 700;
+  line-height: 1;
 }
 
-.stat-card strong,
-.stat-card span {
-  display: block;
+.tv-view .stat-icon {
+  font-size: 28px;
 }
 
 .stat-card div strong {
+  display: block;
   font-size: 28px;
   letter-spacing: -0.04em;
 }
 
 .stat-card div span {
+  display: block;
   margin-top: 2px;
   color: var(--muted);
   font-size: 15px;

@@ -2,6 +2,7 @@
   --gold: #ffc975;
   --muted: #c5b7a6;
   --line: rgba(255, 201, 117, 0.18);
+  isolation: isolate;
   min-height: 100vh;
   padding: 0 64px 60px;
   color-scheme: dark;
@@ -9,6 +10,23 @@
   background:
     radial-gradient(ellipse at 88% 0%, rgba(125, 72, 20, 0.19), transparent 54rem),
     linear-gradient(160deg, #1c160f, #100e0c 70%);
+}
+
+.library-view::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(var(--reel-accent-rgb), 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--reel-accent-rgb), 0.025) 1px, transparent 1px);
+  background-size: 64px 64px;
+  -webkit-mask-image: linear-gradient(to bottom, black, transparent 72%);
+  mask-image: linear-gradient(to bottom, black, transparent 72%);
 }
 
 .library-topbar {

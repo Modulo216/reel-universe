@@ -342,6 +342,10 @@ small.eyebrow {
   font-size: 26px;
 }
 
+.tv-view .search-button span {
+  -webkit-text-stroke: 1.25px currentColor;
+}
+
 .feed-section {
   min-height: 460px;
 }
