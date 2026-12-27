@@ -4,7 +4,7 @@ import path from 'node:path'
 import { config } from './config.ts'
 import { findStorageMount } from './storage.ts'
 import { verifyMediaFile } from './media-verification.js'
-import { findMovieSearchMatches, MOVIE_DIR } from './movie-library.js'
+import { findMovieSearchMatches, MOVIE_DIR } from './movie-library.ts'
 import { resolvePlaybackDestination } from './playback-devices.js'
 import { fetchPlexPoster, findPlexLibraryForFolder, isPlexPosterPath, playInPlex, plexRequest, plexWebMovieUrl } from './plex-playback.js'
 import {

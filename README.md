@@ -48,8 +48,8 @@ The standalone Reel Radar V1 MVP remains available at Git tag `v1.0.0`.
 
 - `src/views/` — Radar, Relay, and Library interfaces
 - `src/components/` — shared interface components
-- `server/av-fit.js` — title-based Reel Certified analysis and search ranking
-- `server/feed.js` — RSS validation, search URL construction, and parsing
+- `server/av-fit.ts` — title-based Reel Certified analysis and search ranking
+- `server/feed.ts` — RSS validation, search URL construction, and parsing
 - `server/media-verification.js` — cached ffprobe analysis for Reel Verified badges
 - `server/radar-transmission.js` — private torrent download and Transmission handoff
 - `server/relay.js` — Transmission, Plex, and hard-link promotion integration

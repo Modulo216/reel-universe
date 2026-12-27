@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { buildFeedUrl, parseRssFeed, SEARCH_CATEGORIES, validateRecommendedFeedUrl } from '../server/feed.js'
+import { buildFeedUrl, parseRssFeed, SEARCH_CATEGORIES, validateRecommendedFeedUrl } from '../server/feed.ts'
 
 const accountFeed = 'https://iptorrents.com/t.rss?u=example;tp=fixture-passkey'
 const recommendedUrl = `${accountFeed};pins;download`
@@ -59,4 +59,19 @@ test('includes the year when an older item uses a calendar date', () => {
   const feed = parseRssFeed(xml, { now: new Date(2026, 11, 22, 12) })
 
   assert.equal(feed.items[0].publishedLabel, 'Dec 13, 2026')
+})
+
+test('keeps feed order and handles empty or partially populated items', () => {
+  const xml = `<rss><channel><title>Recommended</title>
+    <item><title lang="en">First release</title><guid isPermaLink="true">https://iptorrents.com/download/first</guid></item>
+    <item><enclosure url="https://iptorrents.com/download/second"/></item>
+  </channel></rss>`
+
+  const { items } = parseRssFeed(xml)
+  assert.deepEqual(items.map(({ title, sourceUrl, seeders }) => [title, sourceUrl, seeders]), [
+    ['First release', 'https://iptorrents.com/download/first', 0],
+    ['Untitled release', 'https://iptorrents.com/download/second', 0],
+  ])
+  assert.deepEqual(parseRssFeed('<rss><channel><title>Empty</title></channel></rss>').items, [])
+  assert.throws(() => parseRssFeed('<rss><title>No channel</title></rss>'), /did not return an RSS channel/)
 })

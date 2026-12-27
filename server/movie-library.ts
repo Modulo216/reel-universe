@@ -1,3 +1,4 @@
+import type { Dirent } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { config } from './config.ts'
@@ -10,7 +11,15 @@ const RELEASE_TAG = /^(?:\d{3,4}[pi]|4k|uhd|blu-?ray|b[dr]rip|dvd(?:rip)?|hdtv|w
 const EDITION_TAGS = /\b(?:extended(?: cut| edition)?|directors cut|theatrical(?: cut| edition)?|unrated|remastered|special edition|criterion(?: collection)?)$/
 const MAX_MATCHES = 5
 
-export function normalizeTitle(value) {
+type DirectoryReader = (directory: string, options: { withFileTypes: true }) =>
+  Promise<Pick<Dirent, 'name' | 'isFile' | 'isDirectory'>[]>
+
+type MovieLibraryOptions = {
+  movieDir?: string
+  readDirectory?: DirectoryReader
+}
+
+export function normalizeTitle(value: string) {
   return value.normalize('NFKD').toLowerCase()
     .replace(/\p{M}/gu, '')
     .replace(/['’‘]/g, '')
@@ -19,7 +28,7 @@ export function normalizeTitle(value) {
     .trim()
 }
 
-function movieTitle(value) {
+function movieTitle(value: string) {
   const extension = path.extname(value).toLowerCase()
   const stem = VIDEO_EXTENSIONS.has(extension) ? value.slice(0, -extension.length) : value
   const normalized = normalizeTitle(stem)
@@ -29,13 +38,18 @@ function movieTitle(value) {
   title = title.replace(EDITION_TAGS, '').trim()
   const yearMatch = title.match(/\s((?:18|19|20)\d{2})$/)
   // Keep title numbers such as 2049 when no separate release year is present.
-  const year = yearMatch && Number(yearMatch[1]) <= new Date().getFullYear() + 1 ? yearMatch[1] : null
-  if (year) title = title.slice(0, -yearMatch[0].length)
+  let year: string | null = null
+  if (yearMatch && Number(yearMatch[1]) <= new Date().getFullYear() + 1) {
+    year = yearMatch[1]
+    title = title.slice(0, -yearMatch[0].length)
+  }
   title = (title.replace(EDITION_TAGS, '').trim() || title).replace(/^(?:the|an|a)\s+/, '')
   return { title, year }
 }
 
-function matchScore(release, candidate) {
+type MovieTitle = ReturnType<typeof movieTitle>
+
+function matchScore(release: MovieTitle, candidate: MovieTitle) {
   if (!release.title || !candidate.title) return 0
   if (release.year && candidate.year && release.year !== candidate.year) return 0
   if (release.title.replace(/ /g, '') === candidate.title.replace(/ /g, '')) return 2
@@ -46,10 +60,9 @@ function matchScore(release, candidate) {
   return /^(?:\d+|[ivx]{1,4}|part|chapter)(?: |$)/.test(suffix) ? 0 : 1
 }
 
-async function* movieFiles(movieDir, readDirectory, { excludeExtras = false } = {}) {
+async function* movieFiles(movieDir: string, readDirectory: DirectoryReader, { excludeExtras = false } = {}) {
   const directories = [movieDir]
-  while (directories.length) {
-    const directory = directories.pop()
+  for (let directory = directories.pop(); directory !== undefined; directory = directories.pop()) {
     const entries = await readDirectory(directory, { withFileTypes: true })
     for (const entry of entries) {
       // AppleDouble files on the share can have the same video extension as the actual movie.
@@ -72,11 +85,14 @@ async function* movieFiles(movieDir, readDirectory, { excludeExtras = false } = 
   }
 }
 
-export async function findMovieLibraryMatches(title, { movieDir = MOVIE_DIR, readDirectory = readdir } = {}) {
+export async function findMovieLibraryMatches(
+  title: string,
+  { movieDir = MOVIE_DIR, readDirectory = readdir }: MovieLibraryOptions = {},
+) {
   const release = movieTitle(title)
   if (!release.title) return []
 
-  const matches = new Map()
+  const matches = new Map<string, MovieTitle & { label: string; score: number }>()
   for await (const { stem, folder } of movieFiles(movieDir, readDirectory, { excludeExtras: true })) {
     const [fileMatch, folderMatch] = [stem, folder].map((label) => {
       const identity = movieTitle(label)
@@ -99,7 +115,10 @@ export async function findMovieLibraryMatches(title, { movieDir = MOVIE_DIR, rea
     .map(({ label }) => label)
 }
 
-export async function findMovieSearchMatches(query, { movieDir = MOVIE_DIR, readDirectory = readdir } = {}) {
+export async function findMovieSearchMatches(
+  query: string,
+  { movieDir = MOVIE_DIR, readDirectory = readdir }: MovieLibraryOptions = {},
+) {
   const needle = normalizeTitle(query).replace(/ /g, '')
   if (!needle) return []
 

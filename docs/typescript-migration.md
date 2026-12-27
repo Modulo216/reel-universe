@@ -31,8 +31,10 @@ Verification on Node.js 24.23.0. `npm run check` passed both type checks, all 97
 
 ## 3. Radar discovery
 
-- [ ] Convert `server/feed.js`, `server/search-relevance.js`, `server/av-fit.js`, and `server/movie-library.js` in small commits. Verify Recommended feed order, title and year ranking, Reel Certified picks, and duplicate matching with the existing fixtures.
-- [ ] Convert `server/radar-posters.js` separately. Validate the TMDB response fields used for title, year, and artwork selection. Keep the existing missing-art fallback, shared poster fetches, and rate-limit behavior.
+- [x] Converted `server/feed.ts`, `server/search-relevance.ts`, `server/av-fit.ts`, and `server/movie-library.ts`. The RSS schema in `server/schemas/feed.ts` validates the feed structure and handles sparse items. Verified Recommended feed order, title and year ranking, Reel Certified picks, and duplicate matching.
+- [x] Converted `server/radar-posters.ts`. The TMDB schema in `server/schemas/tmdb.ts` validates the response fields used for title, year, and artwork selection. Malformed rows are skipped, and a malformed response envelope can be retried on the next request. Tests cover missing artwork, shared poster requests, and rate-limit backoff. [TMDB movie search](https://developer.themoviedb.org/reference/search-movie), [TMDB TV search](https://developer.themoviedb.org/reference/search-tv).
+
+Verification on Node.js 24.23.0. `npm run check` passed both type checks, all 99 tests across 17 files, and the Vite build. A native server smoke test used local upstream fixtures to verify Recommended ordering, search ranking, duplicate matching, and poster delivery through the normal HTTP endpoints.
 
 ## 4. Transmission and Relay reads
 

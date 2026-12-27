@@ -1,5 +1,5 @@
 import { transmissionRpc } from './relay.js'
-import { findMovieLibraryMatches } from './movie-library.js'
+import { findMovieLibraryMatches } from './movie-library.ts'
 import { config } from './config.ts'
 
 const MAX_TORRENT_BYTES = 10 * 1024 * 1024

@@ -12,7 +12,7 @@
     "start": "node server/index.js",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.node.json && vue-tsc -p tsconfig.app.json",
-    "check": "node --check server/index.js && node --check server/av-fit.js && node --check server/feed.js && node --check server/media-verification.js && node --check server/playback-devices.js && node --check server/plex-playback.js && node --check server/relay.js && node --check server/radar-transmission.js && npm run typecheck && npm test && vite build",
+    "check": "node --check server/index.js && node --check server/av-fit.ts && node --check server/feed.ts && node --check server/media-verification.js && node --check server/playback-devices.js && node --check server/plex-playback.js && node --check server/relay.js && node --check server/radar-transmission.js && npm run typecheck && npm test && vite build",
     "predeploy": "npm run check",
     "deploy": "./scripts/deploy.sh"
   },

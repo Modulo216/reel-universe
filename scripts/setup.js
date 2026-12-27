@@ -6,7 +6,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs, promisify } from 'node:util'
 import { CONFIG_FILE, DEFAULT_PLEX_TOKEN_FILE, PROJECT_ROOT, WEBOS_DOWNLOAD_PATH, WEBOS_PACKAGE_FILE, readConfig } from '../server/config.ts'
-import { validateRecommendedFeedUrl } from '../server/feed.js'
+import { validateRecommendedFeedUrl } from '../server/feed.ts'
 import { findPlexLibraryForFolder } from '../server/plex-playback.js'
 import { findStorageMount } from '../server/storage.ts'
 

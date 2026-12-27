@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'vitest'
-import { findMovieLibraryMatches, findMovieSearchMatches } from '../server/movie-library.js'
+import { findMovieLibraryMatches, findMovieSearchMatches } from '../server/movie-library.ts'
 
 async function movieDirectory({ onTestFinished }, filenames) {
   const movieDir = await mkdtemp(path.join(tmpdir(), 'reel-movie-library-'))

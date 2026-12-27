@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { config } from './config.ts'
-import { normalizeTitle } from './movie-library.js'
-import { comparableTitle, parseTitle, sameTitle } from './search-relevance.js'
+import { normalizeTitle } from './movie-library.ts'
+import { tmdbSearchResponseSchema } from './schemas/tmdb.ts'
+import type { TmdbSearchResult } from './schemas/tmdb.ts'
+import { comparableTitle, parseTitle, sameTitle } from './search-relevance.ts'
+import type { ReleaseTitle } from './search-relevance.ts'
 
 const TMDB_TOKEN_FILE = config.tmdbTokenFile
 const MAX_POSTER_BYTES = 512 * 1024
@@ -12,12 +15,25 @@ const MAX_PENDING_LOOKUPS = 32
 const POSTER_TTL = 24 * 60 * 60_000
 const MISS_TTL = 30 * 60_000
 
+type PosterIdentity = {
+  key: string
+  kind: 'movie' | 'tv'
+  title: string
+  comparableTitle: string
+  year: string
+}
+
+type Poster = {
+  contentType: 'image/jpeg' | 'image/png'
+  body: Buffer
+}
+
 export async function readTmdbToken() {
   const token = (await readFile(TMDB_TOKEN_FILE, 'utf8').catch(() => '')).trim()
   return /^[A-Za-z0-9._-]+$/.test(token) ? token : ''
 }
 
-export function radarPosterIdentity({ title, category }) {
+export function radarPosterIdentity({ title, category = '' }: ReleaseTitle): PosterIdentity | null {
   const kind = /^movie(?:\/|$)/i.test(category) ? 'movie' : /^tv(?:\/|$)/i.test(category) ? 'tv' : null
   if (!kind || /\bpacks?\b/i.test(category) || typeof title !== 'string') return null
 
@@ -29,13 +45,13 @@ export function radarPosterIdentity({ title, category }) {
   return { key, kind, title: identity.lookupTitle, comparableTitle: identity.title, year: identity.year }
 }
 
-function findPosterPath(results, identity) {
-  const matches = new Map()
+function findPosterPath(results: readonly TmdbSearchResult[], identity: PosterIdentity) {
+  const matches = new Map<number, { path: TmdbSearchResult['poster_path']; votes: number }>()
   for (const result of results) {
     const movie = identity.kind === 'movie'
     const date = movie ? result.release_date : result.first_air_date
     const names = movie ? [result.title, result.original_title] : [result.name, result.original_name]
-    if (!Number.isInteger(result.id) || date?.slice(0, 4) !== identity.year) continue
+    if (date?.slice(0, 4) !== identity.year) continue
     if (names.some((name) => name && sameTitle(comparableTitle(normalizeTitle(name)), identity.comparableTitle))) {
       matches.set(result.id, { path: result.poster_path, votes: Number(result.vote_count) || 0 })
     }
@@ -45,12 +61,12 @@ function findPosterPath(results, identity) {
   // A short film or translated title can share the exact name and year with a widely cataloged feature.
   if (second && (first.votes < 100 || first.votes < 10 * Math.max(second.votes, 1))) return null
 
-  return /^\/[A-Za-z0-9_-]+\.(?:jpe?g|png)$/i.test(first.path) ? first.path : null
+  return first.path && /^\/[A-Za-z0-9_-]+\.(?:jpe?g|png)$/i.test(first.path) ? first.path : null
 }
 
-async function readBody(response) {
+async function readBody(response: Response) {
   if (!response.body) throw new Error('TMDB response was empty')
-  const chunks = []
+  const chunks: Uint8Array[] = []
   let bytes = 0
   for await (const chunk of response.body) {
     bytes += chunk.length
@@ -62,13 +78,13 @@ async function readBody(response) {
 }
 
 export function createRadarPosterLookup({ fetchImpl = fetch, readToken = readTmdbToken, now = Date.now } = {}) {
-  const cache = new Map()
-  const pending = new Map()
-  const queue = []
+  const cache = new Map<string, { poster: Poster | null; expiresAt: number }>()
+  const pending = new Map<string, Promise<Poster | null>>()
+  const queue: (() => Promise<void>)[] = []
   let active = 0
   let retryAfter = 0
 
-  async function request(url, headers) {
+  async function request(url: URL, headers?: RequestInit['headers']) {
     if (now() < retryAfter) throw new Error('TMDB is temporarily rate limited')
     const response = await fetchImpl(url, { headers, redirect: 'error', signal: AbortSignal.timeout(5_000) })
     if (response.status === 429) {
@@ -80,7 +96,7 @@ export function createRadarPosterLookup({ fetchImpl = fetch, readToken = readTmd
     return response
   }
 
-  async function fetchPoster(identity) {
+  async function fetchPoster(identity: PosterIdentity): Promise<Poster | null> {
     const token = await readToken()
     if (!token) return null
     const query = new URL(`https://api.themoviedb.org/3/search/${identity.kind}`)
@@ -92,13 +108,14 @@ export function createRadarPosterLookup({ fetchImpl = fetch, readToken = readTmd
       await response.body?.cancel()
       throw new Error('TMDB search unavailable')
     }
-    const { results } = JSON.parse((await readBody(response)).toString('utf8'))
-    const posterPath = findPosterPath(results, identity)
+    const result = tmdbSearchResponseSchema.safeParse(JSON.parse((await readBody(response)).toString('utf8')))
+    if (!result.success) throw new Error('TMDB search unavailable')
+    const posterPath = findPosterPath(result.data.results, identity)
     if (!posterPath) return null
 
     const image = await request(new URL(`https://image.tmdb.org/t/p/w342${posterPath}`))
     const contentType = image.headers.get('content-type')?.split(';')[0].trim()
-    if (!image.ok || !['image/jpeg', 'image/png'].includes(contentType)) {
+    if (!image.ok || (contentType !== 'image/jpeg' && contentType !== 'image/png')) {
       await image.body?.cancel()
       throw new Error('TMDB poster unavailable')
     }
@@ -116,18 +133,22 @@ export function createRadarPosterLookup({ fetchImpl = fetch, readToken = readTmd
     })
   }
 
-  return function lookupPoster(identity) {
+  return function lookupPoster(identity: PosterIdentity) {
     const { key } = identity
     const existing = cache.get(key)
-    if (existing?.expiresAt > now()) return Promise.resolve(existing.poster)
-    if (pending.has(key)) return pending.get(key)
+    if (existing && existing.expiresAt > now()) return Promise.resolve(existing.poster)
+    const queued = pending.get(key)
+    if (queued) return queued
     if (pending.size >= MAX_PENDING_LOOKUPS) return Promise.resolve(null)
 
-    const result = new Promise((resolve) => {
+    const result = new Promise<Poster | null>((resolve) => {
       queue.push(async () => {
         try {
           const poster = await fetchPoster(identity)
-          if (cache.size >= MAX_CACHED_POSTERS && !cache.has(key)) cache.delete(cache.keys().next().value)
+          if (cache.size >= MAX_CACHED_POSTERS && !cache.has(key)) {
+            const oldest = cache.keys().next()
+            if (!oldest.done) cache.delete(oldest.value)
+          }
           cache.set(key, { poster, expiresAt: now() + (poster ? POSTER_TTL : MISS_TTL) })
           resolve(poster)
         } catch {

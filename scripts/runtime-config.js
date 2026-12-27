@@ -9,7 +9,7 @@ async function report(action, projectDir) {
   if (action === 'deploy-host') return console.log(settings.deployHost)
   if (action !== 'start') throw new Error('Unknown runtime configuration action.')
 
-  const { validateRecommendedFeedUrl } = await import('../server/feed.js')
+  const { validateRecommendedFeedUrl } = await import('../server/feed.ts')
   const feedFile = statSync(settings.feedConfigPath, { throwIfNoEntry: false })
   if (!feedFile?.isFile() || !feedFile.size) {
     throw new Error(`Save the IPTorrents Recommended Torrents download RSS URL in ${settings.feedConfigPath} with file mode 600.`)

@@ -1,4 +1,5 @@
 import { XMLParser } from 'fast-xml-parser'
+import { rssFeedSchema } from './schemas/feed.ts'
 
 export const SEARCH_CATEGORIES = Object.freeze([
   '48', '101', '20', '38', '7', '100', '89', '90', '68', '6', '87', '62', '54', '96', '77',
@@ -15,23 +16,12 @@ const xmlParser = new XMLParser({
   trimValues: true,
 })
 
-function textValue(value) {
-  if (typeof value === 'string') return value
-  if (value && typeof value === 'object' && typeof value['#text'] === 'string') return value['#text']
-  return ''
-}
-
-function asArray(value) {
-  if (!value) return []
-  return Array.isArray(value) ? value : [value]
-}
-
-function safeDate(value) {
+function safeDate(value: string) {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? null : date
 }
 
-function publishedLabel(value, now = new Date()) {
+function publishedLabel(value: string, now: Date) {
   const date = safeDate(value)
   if (!date) return 'Recently added'
   const hours = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 3_600_000))
@@ -42,7 +32,7 @@ function publishedLabel(value, now = new Date()) {
   return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric' }).format(date)
 }
 
-export function validateRecommendedFeedUrl(value) {
+export function validateRecommendedFeedUrl(value: unknown) {
   const trimmed = String(value || '').trim()
   if (!trimmed) throw new Error('The IPTorrents feed URL is not configured.')
 
@@ -66,7 +56,7 @@ export function validateRecommendedFeedUrl(value) {
   return trimmed
 }
 
-export function buildFeedUrl(recommendedFeedUrl, query = '') {
+export function buildFeedUrl(recommendedFeedUrl: string, query = '') {
   const validated = validateRecommendedFeedUrl(recommendedFeedUrl)
   const normalizedQuery = String(query).trim()
   if (!normalizedQuery) return validated
@@ -77,27 +67,27 @@ export function buildFeedUrl(recommendedFeedUrl, query = '') {
   return `${credentialPrefix};${SEARCH_CATEGORIES.join(';')};download;q=${encodedQuery}`
 }
 
-export function parseRssFeed(xml, { now = new Date() } = {}) {
-  let document
+export function parseRssFeed(xml: string, { now = new Date() } = {}) {
+  let document: unknown
   try {
     document = xmlParser.parse(xml)
   } catch {
     throw new Error('IPTorrents returned malformed RSS data.')
   }
 
-  const channel = document?.rss?.channel
-  if (!channel) throw new Error('IPTorrents did not return an RSS channel.')
+  const result = rssFeedSchema.safeParse(document)
+  if (!result.success) throw new Error('IPTorrents did not return an RSS channel.')
+  const { channel } = result.data.rss
 
-  const items = asArray(channel.item).map((item, index) => {
-    const description = textValue(item.description)
-    const match = description.match(descriptionPattern)
-    const sourceUrl = item.enclosure?.['@_url'] || textValue(item.link) || textValue(item.guid)
-    const published = textValue(item.pubDate)
+  const items = channel.item.map((item, index) => {
+    const match = item.description.match(descriptionPattern)
+    const sourceUrl = item.enclosure?.['@_url'] || item.link || item.guid
+    const published = item.pubDate
 
     return {
-      sourceKey: sourceUrl || `${textValue(item.title)}:${published}:${index}`,
+      sourceKey: sourceUrl || `${item.title}:${published}:${index}`,
       sourceUrl,
-      title: textValue(item.title) || 'Untitled release',
+      title: item.title || 'Untitled release',
       size: match?.[1]?.trim() || 'Size unknown',
       category: match?.[2]?.trim() || 'Uncategorized',
       seeders: Number.parseInt(match?.[3] || '0', 10),
@@ -108,9 +98,9 @@ export function parseRssFeed(xml, { now = new Date() } = {}) {
   })
 
   return {
-    title: textValue(channel.title) || 'IPTorrents',
-    description: textValue(channel.description),
-    lastBuildDate: safeDate(textValue(channel.lastBuildDate))?.toISOString() || '',
+    title: channel.title || 'IPTorrents',
+    description: channel.description,
+    lastBuildDate: safeDate(channel.lastBuildDate)?.toISOString() || '',
     items,
   }
 }

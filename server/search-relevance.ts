@@ -1,4 +1,4 @@
-import { normalizeTitle } from './movie-library.js'
+import { normalizeTitle } from './movie-library.ts'
 
 const EXACT_TITLE = 4
 const LEADING_TAGS = new Set(['req', 'english', 'turkish', 'french', 'spanish', 'german', 'italian', 'hindi', 'dual', 'multi'])
@@ -9,17 +9,19 @@ const YEAR_RANGE = /\b((?:18|19|20)\d{2})\s*[-–—/]\s*((?:18|19|20)\d{2})\b/
 const BRACKETED_YEAR = /(?:\((?:18|19|20)\d{2}\)|\[(?:18|19|20)\d{2}\])\s*$/
 const ROMAN_NUMBERS = { ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9' }
 
-function literalTitle(title) {
+export type ReleaseTitle = { title?: string; category?: string }
+
+function literalTitle(title: string) {
   return title.trim()
-    .replace(/ (ii|iii|iv|v|vi|vii|viii|ix)$/, (_, roman) => ` ${ROMAN_NUMBERS[roman]}`)
+    .replace(/ (ii|iii|iv|v|vi|vii|viii|ix)$/, (_, roman: keyof typeof ROMAN_NUMBERS) => ` ${ROMAN_NUMBERS[roman]}`)
 }
 
-export function comparableTitle(title) {
+export function comparableTitle(title: string) {
   return literalTitle(title).replace(/^(?:the|an|a)\s+/, '')
 }
 
-export function parseTitle(raw, { television = false } = {}) {
-  const name = raw.replace(/^\[([^\]]+)\]\s*/, (tag, label) => (
+export function parseTitle(raw: string, { television = false } = {}) {
+  const name = raw.replace(/^\[([^\]]+)\]\s*/, (tag, label: string) => (
     normalizeTitle(label).split(' ').every((word) => LEADING_TAGS.has(word)) ? '' : tag
   ))
   const [formattedStem] = normalizeTitle(name).split(FORMAT, 1)
@@ -42,11 +44,13 @@ export function parseTitle(raw, { television = false } = {}) {
   }
 }
 
-export function sameTitle(left, right) {
+export function sameTitle(left: string, right: string) {
   return left.replace(/ /g, '') === right.replace(/ /g, '')
 }
 
-function titleMatch(search, release) {
+type ParsedTitle = ReturnType<typeof parseTitle>
+
+function titleMatch(search: ParsedTitle, release: ParsedTitle) {
   if (!search.title || !release.title) return 0
   if (sameTitle(literalTitle(search.lookupTitle), literalTitle(release.lookupTitle))) return EXACT_TITLE
   if (sameTitle(search.title, release.title)) return 3
@@ -54,7 +58,7 @@ function titleMatch(search, release) {
   return Number(` ${release.title} `.includes(` ${search.title} `))
 }
 
-export function searchRelevance(query, items) {
+export function searchRelevance(query: string, items: readonly ReleaseTitle[]) {
   const search = parseTitle(query)
   const releases = items.map(({ title, category }) => {
     const entry = parseTitle(String(title || ''))

@@ -1,30 +1,43 @@
-import { searchRelevance } from './search-relevance.js'
+import { searchRelevance } from './search-relevance.ts'
+import type { ReleaseTitle } from './search-relevance.ts'
 
 const MAX_PREFERRED_GB = 10
 const SIZE_BONUS_TARGET_GB = 7
 const MIN_CERTIFIED_AV_SCORE = 25
 const CERTIFIED_LIMIT = 3
+const GIGABYTES_PER_UNIT = {
+  KB: 1 / (1024 * 1024),
+  MB: 1 / 1024,
+  GB: 1,
+  TB: 1024,
+}
 
-function has(value, pattern) {
+type AvFitRelease = ReleaseTitle & {
+  size?: string
+  seeders?: number
+  publishedAt?: string
+}
+
+type RankedRelease<T> = T & {
+  avFit?: { rank: number; label: 'Reel Certified'; signals: string[] }
+}
+
+function has(value: string, pattern: RegExp) {
   return pattern.test(value)
 }
 
-export function sizeInGigabytes(value) {
+export function sizeInGigabytes(value: unknown) {
   const match = String(value || '').trim().match(/([\d.]+)\s*(KB|MB|GB|TB)\b/i)
   if (!match) return null
 
   const amount = Number.parseFloat(match[1])
   if (!Number.isFinite(amount) || amount <= 0) return null
 
-  return amount * {
-    KB: 1 / (1024 * 1024),
-    MB: 1 / 1024,
-    GB: 1,
-    TB: 1024,
-  }[match[2].toUpperCase()]
+  const unit = match[2].toUpperCase() as keyof typeof GIGABYTES_PER_UNIT
+  return amount * GIGABYTES_PER_UNIT[unit]
 }
 
-export function analyzeAvFit(item) {
+export function analyzeAvFit(item: Pick<AvFitRelease, 'title' | 'size'>) {
   const title = String(item.title || '').toUpperCase()
   const sizeGb = sizeInGigabytes(item.size)
   let score = 0
@@ -136,7 +149,7 @@ export function analyzeAvFit(item) {
   return { eligible, score, sizeBonus, signals, sizeGb }
 }
 
-export function rankAvFitResults(items, query = '') {
+export function rankAvFitResults<T extends AvFitRelease>(items: readonly T[], query = ''): RankedRelease<T>[] {
   const { scores, year } = searchRelevance(query, items)
   const ranked = items
     .map((item, index) => ({
@@ -144,7 +157,7 @@ export function rankAvFitResults(items, query = '') {
       index,
       analysis: analyzeAvFit(item),
       relevance: scores[index],
-      publishedAtMs: Date.parse(item.publishedAt) || 0,
+      publishedAtMs: Date.parse(item.publishedAt ?? '') || 0,
     }))
     .sort((left, right) => right.relevance - left.relevance
       || Number(right.analysis.eligible) - Number(left.analysis.eligible)
@@ -154,14 +167,17 @@ export function rankAvFitResults(items, query = '') {
       || right.publishedAtMs - left.publishedAtMs
       || left.index - right.index)
 
-  const certified = []
-  const remaining = []
+  const certified: RankedRelease<T>[] = []
+  const remaining: T[] = []
   const results = ranked.map(({ item, analysis }) => {
     if (!analysis.eligible || certified.length >= CERTIFIED_LIMIT) {
       remaining.push(item)
       return item
     }
-    const pick = { ...item, avFit: { rank: certified.length + 1, label: 'Reel Certified', signals: analysis.signals } }
+    const pick: RankedRelease<T> = {
+      ...item,
+      avFit: { rank: certified.length + 1, label: 'Reel Certified', signals: analysis.signals },
+    }
     certified.push(pick)
     return pick
   })

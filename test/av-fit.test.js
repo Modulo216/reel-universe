@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { analyzeAvFit, rankAvFitResults, sizeInGigabytes } from '../server/av-fit.js'
+import { analyzeAvFit, rankAvFitResults, sizeInGigabytes } from '../server/av-fit.ts'
 
 function release(id, title, size, seeders = 100) {
   return { id, title, size, seeders }
