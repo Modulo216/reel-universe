@@ -8,6 +8,7 @@ import type { TorrentActivity } from './transmission-diagnostics.ts'
 
 type RpcArgs = {
   'session-get': [args?: undefined]
+  'session-stats': [args?: undefined]
   'torrent-get': [args: { fields: readonly (keyof TransmissionTorrent)[]; ids?: readonly (number | string)[] }]
   'torrent-add': [args: { metainfo: string; 'download-dir': string; paused: boolean }]
   'torrent-remove': [args: { ids: readonly [string, ...string[]]; 'delete-local-data': boolean }]
@@ -98,5 +99,14 @@ export async function getTransmissionState() {
     return { online: true, version: session.version || null }
   } catch (error) {
     return { online: false, version: null, error: error instanceof Error ? error.message : 'Transmission RPC request failed.' }
+  }
+}
+
+export async function getTransmissionTransferTotals() {
+  try {
+    const stats = await transmissionRpc('session-stats')
+    return stats['cumulative-stats']
+  } catch {
+    return null
   }
 }

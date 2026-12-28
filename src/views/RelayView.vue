@@ -11,12 +11,14 @@ import type {
   RelayTorrent,
   RelayTorrentsResponse,
 } from '../../shared/api.ts'
+import ReelAbout from '../components/ReelAbout.vue'
 import ReelToast from '../components/ReelToast.vue'
 import RefreshButton from '../components/RefreshButton.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
+import { formatBytes, formatDuration } from '../display-formats.ts'
 import { needsFastDownloadRefresh, normalizedDownloadPercent } from '../relay-downloads.ts'
 import type { Toast } from '../ui-types.ts'
-import { arrowDirections, moveViewTab } from '../view-navigation.ts'
+import { arrowDirections, headerNavigationSelector, moveHeaderFocus } from '../view-navigation.ts'
 import type { Direction, ViewName } from '../view-navigation.ts'
 
 const emit = defineEmits<{ navigate: [view: ViewName] }>()
@@ -271,13 +273,6 @@ async function removeTorrentData() {
   }
 }
 
-function formatBytes(bytes = 0) {
-  if (!bytes) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const unit = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
-  return `${(bytes / (1024 ** unit)).toFixed(unit > 2 ? 2 : 0)} ${units[unit]}`
-}
-
 function formatDate(timestamp?: number) {
   if (!timestamp) return 'Recently completed'
   return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(timestamp * 1000))
@@ -294,17 +289,6 @@ function liveSeedingSeconds(torrent: RelayTorrent) {
   const reported = Math.max(0, Number(torrent.secondsSeeding) || 0)
   if (torrent.status !== 6) return reported
   return reported + Math.max(0, Math.floor((nowMs.value - torrentSnapshotAtMs.value) / 1000))
-}
-
-function formatDuration(totalSeconds: number) {
-  const seconds = Math.max(0, Math.floor(totalSeconds))
-  if (seconds < 60) return `${seconds}s`
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h ${minutes % 60}m`
-  const days = Math.floor(hours / 24)
-  return `${days}d ${hours % 24}h`
 }
 
 function formatRatio(ratio?: number) {
@@ -442,8 +426,8 @@ function moveRelayFocus(direction: Direction) {
     return
   }
 
-  if (current.matches('[data-view-nav]')) {
-    if (direction === 'left' || direction === 'right') moveViewTab(direction)
+  if (current.matches(headerNavigationSelector)) {
+    if (direction === 'left' || direction === 'right') moveHeaderFocus(direction)
     if (direction === 'up') focusElement(refreshButton)
     if (direction === 'down') focusElement(cards[0] || actions[0] || refreshButton)
     return
@@ -555,18 +539,8 @@ onBeforeUnmount(() => {
       <ViewSwitcher active="relay" @navigate="emit('navigate', $event)" />
 
       <div class="relay-topbar-status">
-        <div class="system-pills">
-          <span class="system-pill" :class="{ online: status?.storage?.mounted }">
-            <i></i> Storage
-          </span>
-          <span class="system-pill" :class="{ online: status?.transmission?.online }">
-            <i></i> Transmission
-          </span>
-          <span class="system-pill" :class="{ online: status?.plex?.online }">
-            <i></i> Plex
-          </span>
-        </div>
         <time>{{ formatClock(new Date(nowMs)) }}</time>
+        <ReelAbout />
       </div>
     </header>
 

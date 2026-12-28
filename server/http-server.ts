@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { uptime as hostUptime } from 'node:os'
 import path from 'node:path'
-import type { RadarFeedResponse, RadarRelease } from '../shared/api.ts'
+import type { AppStatusResponse, RadarFeedResponse, RadarRelease } from '../shared/api.ts'
 import { rankAvFitResults } from './av-fit.ts'
 import { buildFeedUrl, parseRssFeed, validateRecommendedFeedUrl } from './feed.ts'
 import { APP_VERSION, config, PROJECT_ROOT, WEBOS_DOWNLOAD_PATH, WEBOS_PACKAGE_FILE } from './config.ts'
@@ -254,7 +255,10 @@ export async function handleRequest(request: IncomingMessage, response: ServerRe
 
     if (request.method === 'GET' && url.pathname === '/api/status') {
       await readConfiguredFeedUrl()
-      sendJson(response, 200, { status: 'ok', app: 'Reel Universe', version: APP_VERSION, feedConfigured: true })
+      sendJson(response, 200, {
+        status: 'ok', app: 'Reel Universe', version: APP_VERSION, feedConfigured: true,
+        hostUptimeSeconds: Math.floor(hostUptime()), backendUptimeSeconds: Math.floor(process.uptime()),
+      } satisfies AppStatusResponse)
       return
     }
 

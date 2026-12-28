@@ -7,21 +7,22 @@ import type {
   RelayDownloadsResponse, RelayRemovalResponse, RelayStatusResponse, RelayTorrentsResponse,
 } from '../shared/api.ts'
 import { config } from './config.ts'
-import { findStorageMount } from './storage.ts'
+import { getCpuTemperatureCelsius } from './cpu-temperature.ts'
+import { findStorageMount, getStorageFreeBytes } from './storage.ts'
 import { errorStatus, httpError, readJsonBody, sendJson, verifyMutationRequest } from './http.ts'
 import { verifyMediaFile } from './media-verification.ts'
 import { findMovieSearchMatches, MOVIE_DIR } from './movie-library.ts'
 import { resolvePlaybackDestination } from './playback-devices.ts'
 import { getPlexState, invalidatePlexCache } from './plex-library.ts'
 import type { PlexMediaVersion } from './plex-library.ts'
-import { fetchPlexPoster, playInPlex, plexWebMovieUrl } from './plex-playback.ts'
+import { fetchPlexPoster, getPlexPlaybackCounts, playInPlex, plexWebMovieUrl } from './plex-playback.ts'
 import {
   analyzeVideoFile, isPathInside, MIN_VIDEO_SIZE, promoteSelectedFiles, settleCompletedTorrentFiles as settleTorrentFiles,
 } from './relay-promotion.ts'
 import { getRelayDownloads, publicPlexState, publicTorrent, readRelayTorrents } from './relay-torrents.ts'
 import { libraryPlaySchema, relayPromoteSchema, relayRemoveSchema, torrentHashSchema } from './schemas/http.ts'
 import type { TransmissionTorrent } from './schemas/transmission.ts'
-import { getTransmissionState, transmissionRpc } from './transmission.ts'
+import { getTransmissionState, getTransmissionTransferTotals, transmissionRpc } from './transmission.ts'
 import { TRANSMISSION_ACTIVITY_FIELDS } from './transmission-diagnostics.ts'
 
 export { indexPlexMedia } from './plex-library.ts'
@@ -323,11 +324,20 @@ export async function handleRelayApi(request: IncomingMessage, response: ServerR
     }
 
     if (request.method === 'GET' && url.pathname === '/api/relay/status') {
-      const [storage, transmission, plex] = await Promise.all([getMountState(), getTransmissionState(), getPlexState()])
+      const includeDiagnostics = url.searchParams.get('include') === 'diagnostics'
+      const mountState = getMountState()
+      const [storage, transmission, plex, transferTotals, plexPlayback, mediaFreeBytes, cpuTemperatureCelsius] = await Promise.all([
+        mountState, getTransmissionState(), getPlexState(),
+        includeDiagnostics ? getTransmissionTransferTotals() : null,
+        includeDiagnostics ? getPlexPlaybackCounts() : null,
+        includeDiagnostics ? mountState.then(({ mounted }) => mounted ? getStorageFreeBytes(STORAGE_ROOT) : null) : null,
+        includeDiagnostics ? getCpuTemperatureCelsius() : null,
+      ])
       return sendJson(response, 200, {
         app: 'Reel Relay',
         storage,
         transmission,
+        ...(includeDiagnostics ? { diagnostics: { transferTotals, plexPlayback, mediaFreeBytes, cpuTemperatureCelsius } } : {}),
         plex: publicPlexState(plex),
         csrfToken: CSRF_TOKEN,
         minimumVideoSize: MIN_VIDEO_SIZE,

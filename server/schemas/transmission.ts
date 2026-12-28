@@ -47,6 +47,12 @@ const addedTorrentSchema = z.object({
 
 export const transmissionResultSchemas = {
   'session-get': z.object({ version: z.string().optional() }),
+  'session-stats': z.object({
+    'cumulative-stats': z.object({
+      uploadedBytes: z.int().nonnegative(),
+      downloadedBytes: z.int().nonnegative(),
+    }),
+  }),
   'torrent-get': z.object({ torrents: z.array(torrentSchema) }),
   'torrent-add': z.object({
     'torrent-added': addedTorrentSchema.optional(),

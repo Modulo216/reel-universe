@@ -1,5 +1,14 @@
 export type ApiError = { error: string }
 
+export type AppStatusResponse = {
+  status: 'ok'
+  app: 'Reel Universe'
+  version: string
+  feedConfigured: true
+  hostUptimeSeconds: number
+  backendUptimeSeconds: number
+}
+
 export type ReelCertified = { rank: number; label: 'Reel Certified'; signals: string[] }
 
 export type RadarRelease = {
@@ -43,10 +52,22 @@ export type PlexStatus = {
   error: string | null
 }
 
+export type TransmissionTransferTotals = { uploadedBytes: number; downloadedBytes: number }
+
+export type PlexPlaybackCounts = { activeStreams: number; transcodingStreams: number }
+
+export type RelayDiagnostics = {
+  transferTotals: TransmissionTransferTotals | null
+  plexPlayback: PlexPlaybackCounts | null
+  mediaFreeBytes: number | null
+  cpuTemperatureCelsius: number | null
+}
+
 export type RelayStatusResponse = {
   app: 'Reel Relay'
   storage: { mounted: boolean; uuid: string | null; source: string | null; expectedUuid: string | null }
   transmission: { online: boolean; version: string | null; error?: string }
+  diagnostics?: RelayDiagnostics
   plex: PlexStatus
   csrfToken: string
   minimumVideoSize: number

@@ -1,10 +1,41 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { config } from '../server/config.ts'
-import { findPlexApp, playInPlex, plexRequest, plexWebMovieUrl } from '../server/plex-playback.ts'
+import { findPlexApp, getPlexPlaybackCounts, playInPlex, plexRequest, plexWebMovieUrl } from '../server/plex-playback.ts'
 
 const livingRoom = { id: 'living-room', address: '192.0.2.213', plexClientId: 'plex-living-room' }
 const den = { id: 'den', address: '192.0.2.201', plexClientId: 'plex-den' }
+
+test('counts current Plex playbacks once each and excludes copy-only remuxes from transcodes', async () => {
+  const metadata = [
+    { Media: [{ Part: [{ decision: 'directplay', Stream: [{ decision: 'directplay' }] }] }] },
+    {
+      TranscodeSession: { audioDecision: 'copy', videoDecision: 'copy' },
+      Media: [{ Part: [{ decision: 'transcode', Stream: [{ decision: 'copy' }] }] }],
+    },
+    {
+      TranscodeSession: { audioDecision: 'transcode', videoDecision: 'copy' },
+      Media: [{ Part: [{ Stream: [{ decision: 'transcode' }] }] }],
+    },
+    { Media: [{ Part: [{ Stream: [{ decision: 'transcode' }] }] }] },
+    { Media: [{ Part: [{ Stream: [{ decision: 'transcode', selected: false }] }] }] },
+    { TranscodeSession: { audioDecision: 'copy', subtitleDecision: 'burn' } },
+  ]
+  const counts = await getPlexPlaybackCounts(async (route) => {
+    assert.equal(route, '/status/sessions')
+    return { MediaContainer: { size: metadata.length, Metadata: metadata } }
+  })
+  assert.deepEqual(counts, { activeStreams: 6, transcodingStreams: 3 })
+})
+
+test('distinguishes idle Plex from missing or incomplete session information', async () => {
+  assert.deepEqual(await getPlexPlaybackCounts(async () => ({ MediaContainer: { size: 0 } })), {
+    activeStreams: 0, transcodingStreams: 0,
+  })
+  assert.equal(await getPlexPlaybackCounts(async () => ({ MediaContainer: { size: 1 } })), null)
+  assert.equal(await getPlexPlaybackCounts(async () => ({ MediaContainer: { size: 1, Metadata: [null] } })), null)
+  assert.equal(await getPlexPlaybackCounts(async () => { throw new Error('Unavailable') }), null)
+})
 
 test('finds the installed Plex app from the LG application list', () => {
   const plex = findPlexApp([

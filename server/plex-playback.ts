@@ -2,11 +2,13 @@ import { X509Certificate } from 'node:crypto'
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import type { RequestOptions } from 'node:https'
 import WebSocket from 'ws'
-import type { LibraryPlaybackResponse } from '../shared/api.ts'
+import type { LibraryPlaybackResponse, PlexPlaybackCounts } from '../shared/api.ts'
 import { APP_VERSION, config } from './config.ts'
 import { playbackPairingFile } from './playback-devices.ts'
 import type { PlaybackTarget } from './playback-devices.ts'
-import { plexClientsResponseSchema, plexIdentityResponseSchema, plexPosterPathSchema, plexQueueResponseSchema } from './schemas/plex.ts'
+import {
+  plexClientsResponseSchema, plexIdentityResponseSchema, plexPlaybackSessionsSchema, plexPosterPathSchema, plexQueueResponseSchema,
+} from './schemas/plex.ts'
 import { ssapAppListSchema, ssapAppStateSchema, ssapMessageSchema } from './schemas/ssap.ts'
 import type { SsapMessage } from './schemas/ssap.ts'
 
@@ -357,6 +359,39 @@ export async function plexRequest(pathname: string, {
   }
   if (!response.ok) throw playbackError(`Plex ${pathname} returned HTTP ${response.status}.`)
   return payload
+}
+
+function hasTranscodeDecision(decisions: {
+  audioDecision?: string | null; videoDecision?: string | null; subtitleDecision?: string | null
+} | null | undefined) {
+  return decisions?.audioDecision === 'transcode' || decisions?.videoDecision === 'transcode'
+    || decisions?.subtitleDecision === 'burn'
+}
+
+export async function getPlexPlaybackCounts(requestPlex = plexRequest): Promise<PlexPlaybackCounts | null> {
+  try {
+    const result = plexPlaybackSessionsSchema.safeParse(await requestPlex('/status/sessions', { timeoutMs: 4000 }))
+    if (!result.success) return null
+    const { size, Metadata } = result.data.MediaContainer
+    if (!Metadata) return size === 0 ? { activeStreams: 0, transcodingStreams: 0 } : null
+
+    const sessions = Metadata.filter((session) => session !== null)
+    if (sessions.length !== Metadata.length || (size !== undefined && size !== sessions.length)) return null
+
+    // Direct Stream can have a transcode session that copies the audio and video.
+    const transcodingStreams = sessions.filter((session) => (
+      hasTranscodeDecision(session.TranscodeSession) || session.Media.some((media) => (
+        media && media.selected !== false && (hasTranscodeDecision(media) || media.Part.some((part) => (
+          part && part.selected !== false && part.Stream.some((stream) => (
+            stream && stream.selected !== false && (stream.decision === 'transcode' || stream.decision === 'burn')
+          ))
+        )))
+      ))
+    )).length
+    return { activeStreams: sessions.length, transcodingStreams }
+  } catch {
+    return null
+  }
 }
 
 export function parsePlexClients(payload: unknown) {

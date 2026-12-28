@@ -203,10 +203,6 @@ small.eyebrow {
   font-size: 20px;
 }
 
-.network-pill + time {
-  margin-left: 14px;
-}
-
 .topbar-status time {
   white-space: nowrap;
   color: #d9e5ee;
@@ -215,21 +211,6 @@ small.eyebrow {
   text-align: right;
 }
 
-.network-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 15px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: #9eb0ac;
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  background: rgba(11, 27, 24, 0.76);
-}
-
-.network-pill i,
 .seed-count i,
 .auto-refresh i {
   width: 7px;
@@ -1010,9 +991,7 @@ small.eyebrow {
   .brand { font-size: 25px; }
   small.eyebrow { font-size: 11px; }
   .radar-mark { width: 42px; height: 42px; flex: 0 0 42px; margin-right: 9px; }
-  .topbar-status .network-pill { display: none; }
   .topbar-status time { font-size: 16px; }
-  .network-pill + time { margin-left: 0; }
   .release-grid.poster-grid { grid-template-columns: minmax(0, 1fr); }
   .poster-grid .release-layout { grid-template-columns: 76px minmax(0, 1fr); gap: 12px; }
   .detail-modal :deep(.certified-watermark) { width: 57%; }

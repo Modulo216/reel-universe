@@ -4,13 +4,14 @@ import type { ApiError, RadarFeedResponse, RadarHandoffResponse, RadarLibraryMat
 import tmdbLogo from '../../assets/tmdb-logo.svg'
 import MediaPoster from '../components/LibraryPoster.vue'
 import PlaybackDestinationPicker from '../components/PlaybackDestinationPicker.vue'
+import ReelAbout from '../components/ReelAbout.vue'
 import ReelToast from '../components/ReelToast.vue'
 import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
 import RefreshButton from '../components/RefreshButton.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
 import { requestPlexPlayback } from '../plex-playback.ts'
 import type { PlaybackDestination, Toast, ToastTone } from '../ui-types.ts'
-import { arrowDirections, moveViewTab } from '../view-navigation.ts'
+import { arrowDirections, headerNavigationSelector, moveHeaderFocus } from '../view-navigation.ts'
 import type { Direction, ViewName } from '../view-navigation.ts'
 
 type LibraryMatch = RadarLibraryMatchesResponse['playbackMatches'][number]
@@ -406,8 +407,8 @@ function moveFocus(direction: Direction) {
     return
   }
 
-  if (current.matches('[data-view-nav]')) {
-    if (direction === 'left' || direction === 'right') moveViewTab(direction)
+  if (current.matches(headerNavigationSelector)) {
+    if (direction === 'left' || direction === 'right') moveHeaderFocus(direction)
     if (direction === 'down') focusElement(searchButtonElement || stateAction || cards[0])
     return
   }
@@ -533,8 +534,8 @@ onBeforeUnmount(() => {
       <ViewSwitcher active="radar" @navigate="emit('navigate', $event)" />
 
       <div class="topbar-status">
-        <span class="network-pill"><i></i> Server online</span>
         <time>{{ formatClock(clock) }}</time>
+        <ReelAbout />
       </div>
     </header>
 

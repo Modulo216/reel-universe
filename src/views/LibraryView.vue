@@ -3,20 +3,20 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { ApiError, LibraryItem, LibraryResponse } from '../../shared/api.ts'
 import LibraryPoster from '../components/LibraryPoster.vue'
 import PlaybackDestinationPicker from '../components/PlaybackDestinationPicker.vue'
+import ReelAbout from '../components/ReelAbout.vue'
 import ReelToast from '../components/ReelToast.vue'
 import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
 import RefreshButton from '../components/RefreshButton.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
 import { requestPlexPlayback } from '../plex-playback.ts'
 import type { PlaybackDestination, Toast, ToastTone } from '../ui-types.ts'
-import { arrowDirections, moveViewTab } from '../view-navigation.ts'
+import { arrowDirections, headerNavigationSelector, moveHeaderFocus } from '../view-navigation.ts'
 import type { ViewName } from '../view-navigation.ts'
 
 const emit = defineEmits<{ navigate: [view: ViewName] }>()
 const items = ref<LibraryItem[]>([])
 const loading = ref(true)
 const refreshing = ref(false)
-const plexOnline = ref<boolean | null>(null)
 const selected = ref<string | null>(null)
 const playing = ref(false)
 const destinationChoice = ref<PlaybackDestination | null>(null)
@@ -72,7 +72,6 @@ async function loadLibrary() {
     const active = document.activeElement
     const focusedId = active instanceof HTMLElement ? active.dataset.libraryCard : undefined
     items.value = library.items
-    plexOnline.value = library.plexOnline
     csrfToken.value = library.csrfToken
     if (selected.value && !selectedItem.value) {
       closeDetails()
@@ -172,8 +171,8 @@ function onKeyDown(event: KeyboardEvent) {
   const tab = document.querySelector('[data-view-nav="library"]')
   const refresh = document.querySelector('[data-refresh-button]')
   const cards = [...document.querySelectorAll('[data-library-card]')]
-  if (current?.matches('[data-view-nav]')) {
-    if (direction === 'left' || direction === 'right') moveViewTab(direction)
+  if (current?.matches(headerNavigationSelector)) {
+    if (direction === 'left' || direction === 'right') moveHeaderFocus(direction)
     else if (direction === 'down') focus(cards[0] || refresh)
     else focus(refresh)
     return
@@ -227,10 +226,8 @@ onBeforeUnmount(() => {
       </div>
       <ViewSwitcher active="library" @navigate="emit('navigate', $event)" />
       <div class="library-topbar-status">
-        <span v-if="plexOnline !== null" class="library-connection" :class="{ online: plexOnline }">
-          <i aria-hidden="true"></i>{{ plexOnline ? 'Plex online' : 'Plex offline' }}
-        </span>
         <time>{{ timeFormat.format(clock) }}</time>
+        <ReelAbout />
       </div>
     </header>
 

@@ -8,9 +8,11 @@ export const arrowDirections: Partial<Record<number, Direction>> = {
   40: 'down',
 }
 
-export function moveViewTab(direction: 'left' | 'right') {
-  const tabs = [...document.querySelectorAll<HTMLElement>('[data-view-nav]')]
-  const index = tabs.findIndex((tab) => tab === document.activeElement)
+export const headerNavigationSelector = '[data-view-nav], [data-about-button]'
+
+export function moveHeaderFocus(direction: 'left' | 'right') {
+  const controls = [...document.querySelectorAll<HTMLElement>(headerNavigationSelector)]
+  const index = controls.findIndex((control) => control === document.activeElement)
   const offset = direction === 'left' ? -1 : 1
-  tabs[index + offset]?.focus({ preventScroll: true })
+  controls[index + offset]?.focus({ preventScroll: true })
 }

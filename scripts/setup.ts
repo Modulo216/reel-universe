@@ -5,6 +5,7 @@ import { networkInterfaces } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs, promisify } from 'node:util'
+import { isLauncherVersion, LAUNCHER_VERSION_PARAMETER } from '../shared/webos-launcher.ts'
 import { CONFIG_FILE, DEFAULT_PLEX_TOKEN_FILE, PROJECT_ROOT, WEBOS_DOWNLOAD_PATH, WEBOS_PACKAGE_FILE, readConfig } from '../server/config.ts'
 import { validateRecommendedFeedUrl } from '../server/feed.ts'
 import { findPlexLibraryForFolder, parsePlexSections } from '../server/plex-library.ts'
@@ -169,11 +170,18 @@ export async function checkPlexLibrary(settings: Pick<Settings, 'movieDir' | 'pl
 async function prepareWebOs(destination: string, publicUrl: URL) {
   if (/["'&<>]/.test(publicUrl.hostname)) throw new Error('Use a valid hostname or IP address for the webOS launcher.')
   const source = path.join(PROJECT_ROOT, 'webos')
-  const html = await readFile(path.join(source, 'index.html'), 'utf8')
+  const [html, manifest] = await Promise.all([
+    readFile(path.join(source, 'index.html'), 'utf8'),
+    readFile(path.join(source, 'appinfo.json'), 'utf8'),
+  ])
+  const { version } = JSON.parse(manifest)
+  if (!isLauncherVersion(version)) throw new Error('The webOS launcher manifest needs a valid version.')
+  const launchUrl = new URL(publicUrl)
+  launchUrl.hash = new URLSearchParams({ [LAUNCHER_VERSION_PARAMETER]: version }).toString()
   const urlPlaceholder = '__REEL_UNIVERSE_URL__'
   if (!html.includes(urlPlaceholder)) throw new Error('The webOS launcher template is missing its URL placeholder.')
   await cp(source, destination, { recursive: true })
-  await writeFile(path.join(destination, 'index.html'), html.replaceAll(urlPlaceholder, () => publicUrl.href))
+  await writeFile(path.join(destination, 'index.html'), html.replaceAll(urlPlaceholder, () => launchUrl.href))
 }
 
 async function packageWebOs({ configFile, publicUrl }: Pick<Settings, 'configFile' | 'publicUrl'>) {

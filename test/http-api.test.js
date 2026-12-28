@@ -1,22 +1,24 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { readFile } from 'node:fs/promises'
+import { readFile, statfs } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { test, vi } from 'vitest'
+import { getCpuTemperatureCelsius } from '../server/cpu-temperature.ts'
 import { handleRequest } from '../server/http-server.ts'
 import { resolvePlaybackDestination } from '../server/playback-devices.ts'
 import { getPlexState } from '../server/plex-library.ts'
-import { plexWebMovieUrl } from '../server/plex-playback.ts'
+import { getPlexPlaybackCounts, plexWebMovieUrl } from '../server/plex-playback.ts'
 import { addRadarTorrent } from '../server/radar-transmission.ts'
 import { analyzeVideoFile, promoteSelectedFiles, settleCompletedTorrentFiles } from '../server/relay-promotion.ts'
 import { findStorageMount } from '../server/storage.ts'
-import { getTransmissionState, transmissionRpc } from '../server/transmission.ts'
+import { getTransmissionState, getTransmissionTransferTotals, transmissionRpc } from '../server/transmission.ts'
 
 vi.mock('node:fs/promises', { spy: true })
 vi.mock('../server/config.ts', async (importOriginal) => {
   const original = await importOriginal()
   return { ...original, config: { ...original.config, storageUuid: 'fixture-drive', downloadDir: '/fixture/downloads' } }
 })
+vi.mock('../server/cpu-temperature.ts', { spy: true })
 vi.mock('../server/playback-devices.ts', { spy: true })
 vi.mock('../server/plex-library.ts', { spy: true })
 vi.mock('../server/plex-playback.ts', { spy: true })
@@ -134,4 +136,56 @@ test('validates each mutation before local work, then serves the public response
   const completed = await get('/api/relay/torrents')
   assert.equal(completed.torrents[0].files[0].relativePath, 'fixture.mkv')
   assert.ok(!JSON.stringify(completed).includes('/fixture/'))
+})
+
+test('loads diagnostics on request and reads capacity only on the expected media mount', async ({ onTestFinished }) => {
+  const totals = { uploadedBytes: 125_120_000_000, downloadedBytes: 421_940_000_000 }
+  const playback = { activeStreams: 3, transcodingStreams: 1 }
+  vi.mocked(readFile).mockResolvedValue('https://iptorrents.com/t.rss?u=fixture;tp=fixture;29;pins;download')
+  vi.mocked(findStorageMount).mockResolvedValue({ uuid: 'fixture-drive', source: '/dev/fixture' })
+  vi.mocked(statfs).mockResolvedValue({ bsize: 4096, bavail: 1024, bfree: 2048 })
+  vi.mocked(getTransmissionState).mockResolvedValue({ online: true, version: '4.1.5' })
+  vi.mocked(getPlexState).mockResolvedValue({
+    configured: true, online: false, libraryTitle: null, scanning: false, error: 'Unavailable',
+  })
+  vi.mocked(getTransmissionTransferTotals).mockResolvedValueOnce(totals).mockResolvedValueOnce(null)
+  vi.mocked(getPlexPlaybackCounts).mockResolvedValueOnce(playback).mockResolvedValueOnce(null)
+  vi.mocked(getCpuTemperatureCelsius).mockResolvedValueOnce(49.125).mockResolvedValueOnce(null)
+
+  const server = createServer(handleRequest).listen(0, '127.0.0.1')
+  onTestFinished(async () => {
+    await new Promise((resolve) => server.close(resolve))
+    vi.restoreAllMocks()
+  })
+  await once(server, 'listening')
+  const get = async (route) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${route}`, { signal: AbortSignal.timeout(2_000) })
+    assert.equal(response.status, 200)
+    return response.json()
+  }
+
+  const uptimeBefore = Math.floor(process.uptime())
+  const app = await get('/api/status')
+  assert.ok(Number.isInteger(app.hostUptimeSeconds) && app.hostUptimeSeconds >= 0)
+  assert.ok(Number.isInteger(app.backendUptimeSeconds))
+  assert.ok(app.backendUptimeSeconds >= uptimeBefore && app.backendUptimeSeconds <= Math.floor(process.uptime()))
+  assert.equal(vi.mocked(getTransmissionState).mock.calls.length, 0)
+  assert.equal(vi.mocked(getPlexState).mock.calls.length, 0)
+  assert.equal(Object.hasOwn(await get('/api/relay/status'), 'diagnostics'), false)
+  assert.equal(vi.mocked(getTransmissionTransferTotals).mock.calls.length, 0)
+  assert.equal(vi.mocked(getPlexPlaybackCounts).mock.calls.length, 0)
+  assert.equal(vi.mocked(statfs).mock.calls.length, 0)
+  assert.equal(vi.mocked(getCpuTemperatureCelsius).mock.calls.length, 0)
+
+  const relay = await get('/api/relay/status?include=diagnostics')
+  assert.deepEqual(relay.diagnostics, {
+    transferTotals: totals, plexPlayback: playback, mediaFreeBytes: 4_194_304, cpuTemperatureCelsius: 49.125,
+  })
+  assert.equal(relay.storage.mounted, true)
+
+  vi.mocked(findStorageMount).mockResolvedValueOnce({ uuid: 'wrong-drive', source: '/dev/other' })
+  assert.deepEqual((await get('/api/relay/status?include=diagnostics')).diagnostics, {
+    transferTotals: null, plexPlayback: null, mediaFreeBytes: null, cpuTemperatureCelsius: null,
+  })
+  assert.equal(vi.mocked(statfs).mock.calls.length, 1)
 })

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
-import { transmissionRpc } from '../server/transmission.ts'
+import { getTransmissionTransferTotals, transmissionRpc } from '../server/transmission.ts'
 
 test('decodes the fields used by each Transmission method', async ({ onTestFinished }) => {
   const mockedFetch = vi.spyOn(globalThis, 'fetch')
@@ -42,4 +42,23 @@ test('rejects malformed envelopes and torrent records without reporting a succes
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await assert.rejects(transmissionRpc('torrent-get', args), { message: 'Transmission returned invalid data for torrent-get.' })
   }
+})
+
+test('reads only the cumulative transfer counters and reports unavailable totals without treating them as zero', async ({ onTestFinished }) => {
+  const mockedFetch = vi.spyOn(globalThis, 'fetch')
+  onTestFinished(() => mockedFetch.mockRestore())
+  mockedFetch
+    .mockResolvedValueOnce(Response.json({ result: 'success', arguments: {
+      'current-stats': { uploadedBytes: 3, downloadedBytes: 4 },
+      'cumulative-stats': { uploadedBytes: 0, downloadedBytes: 421_940_000_000, secondsActive: 800 },
+    } }))
+    .mockResolvedValueOnce(Response.json({ result: 'success', arguments: {
+      'current-stats': { uploadedBytes: 3, downloadedBytes: 4 },
+    } }))
+
+  assert.deepEqual(await getTransmissionTransferTotals(), { uploadedBytes: 0, downloadedBytes: 421_940_000_000 })
+  const body = mockedFetch.mock.calls[0][1]?.body
+  assert.ok(typeof body === 'string')
+  assert.deepEqual(JSON.parse(body), { method: 'session-stats', arguments: {} })
+  assert.equal(await getTransmissionTransferTotals(), null)
 })

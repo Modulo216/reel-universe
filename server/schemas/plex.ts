@@ -28,6 +28,32 @@ export const plexIdentityResponseSchema = z.object({
   MediaContainer: z.object({ machineIdentifier: z.string().min(1) }),
 })
 
+const plexPlaybackDecisionsSchema = z.object({
+  audioDecision: text,
+  videoDecision: text,
+  subtitleDecision: text,
+})
+
+const plexPlaybackStreamSchema = z.object({ decision: text, selected: z.boolean().nullish() })
+const plexPlaybackPartSchema = z.object({
+  selected: z.boolean().nullish(),
+  Stream: plexList(plexPlaybackStreamSchema),
+})
+const plexPlaybackMediaSchema = plexPlaybackDecisionsSchema.extend({
+  selected: z.boolean().nullish(),
+  Part: plexList(plexPlaybackPartSchema),
+})
+
+export const plexPlaybackSessionsSchema = z.object({
+  MediaContainer: z.object({
+    size: z.union([z.int().nonnegative(), z.string().regex(/^\d+$/).transform(Number)]).optional(),
+    Metadata: plexList(z.object({
+      TranscodeSession: plexPlaybackDecisionsSchema.nullish(),
+      Media: plexList(plexPlaybackMediaSchema),
+    })).optional(),
+  }),
+})
+
 export const plexQueueResponseSchema = z.object({
   MediaContainer: z.object({ playQueueID: numericId }),
 })
