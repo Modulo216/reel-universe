@@ -795,6 +795,17 @@ small.eyebrow {
   color: var(--mint);
 }
 
+.iptorrents-link {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+  color: var(--mint);
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+
 .transmission-handoff {
   display: flex;
   align-items: center;
