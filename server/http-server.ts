@@ -106,6 +106,7 @@ function publicItem(item: FeedItem): RadarRelease {
     leechers: item.leechers,
     publishedAt: item.publishedAt,
     publishedLabel: item.publishedLabel,
+    iptorrentsUrl: item.iptorrentsUrl,
   }
 }
 

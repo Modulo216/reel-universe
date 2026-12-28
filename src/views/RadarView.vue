@@ -20,6 +20,7 @@ type WarningMatch = Omit<LibraryMatch, 'id'> & { id?: string }
 const emit = defineEmits<{ navigate: [view: ViewName] }>()
 
 const AUTO_REFRESH_MS = 5 * 60 * 1000
+const isTv = document.documentElement.classList.contains('tv-view')
 
 const items = ref<RadarRelease[]>([])
 const posterArtEnabled = ref(false)
@@ -735,6 +736,16 @@ onBeforeUnmount(() => {
             <div><span>LEECHERS</span><strong>{{ selectedItem.leechers }}</strong></div>
             <div><span>ADDED</span><strong>{{ selectedItem.publishedLabel }}</strong></div>
           </div>
+          <a
+            v-if="!isTv && selectedItem.iptorrentsUrl"
+            class="iptorrents-link"
+            :href="selectedItem.iptorrentsUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="View on IPTorrents (opens in a new tab)"
+          >
+            View on IPTorrents <span aria-hidden="true">↗</span>
+          </a>
           <div class="transmission-handoff">
             <div class="handoff-copy">
               <span class="handoff-icon" aria-hidden="true">↓</span>

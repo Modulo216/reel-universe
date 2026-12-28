@@ -6,6 +6,7 @@ export const SEARCH_CATEGORIES = Object.freeze([
 ])
 
 const RECOMMENDED_SUFFIX = ';pins;download'
+const IPTORRENTS_ORIGIN = 'https://iptorrents.com'
 const descriptionPattern = /^\s*([^;]+?)\s*;\s*(.+?)\s*\(S:(\d+)\s+L:(\d+)\)\s*$/i
 
 const xmlParser = new XMLParser({
@@ -67,6 +68,12 @@ export function buildFeedUrl(recommendedFeedUrl: string, query = '') {
   return `${credentialPrefix};${SEARCH_CATEGORIES.join(';')};download;q=${encodedQuery}`
 }
 
+function torrentIdFromUrl(value: string, pathPattern: RegExp) {
+  const url = URL.parse(value)
+  if (!url || (url.origin !== IPTORRENTS_ORIGIN && url.origin !== 'https://www.iptorrents.com')) return
+  return pathPattern.exec(url.pathname)?.[1]
+}
+
 export function parseRssFeed(xml: string, { now = new Date() } = {}) {
   let document: unknown
   try {
@@ -82,11 +89,14 @@ export function parseRssFeed(xml: string, { now = new Date() } = {}) {
   const items = channel.item.map((item, index) => {
     const match = item.description.match(descriptionPattern)
     const sourceUrl = item.enclosure?.['@_url'] || item.link || item.guid
+    const torrentId = torrentIdFromUrl(item.guid, /^\/t\/([1-9]\d*)(?:\/|$)/)
+      ?? torrentIdFromUrl(sourceUrl, /^\/download\.php\/([1-9]\d*)(?:\/|$)/)
     const published = item.pubDate
 
     return {
       sourceKey: sourceUrl || `${item.title}:${published}:${index}`,
       sourceUrl,
+      iptorrentsUrl: torrentId ? `${IPTORRENTS_ORIGIN}/torrent.php?id=${torrentId}` : undefined,
       title: item.title || 'Untitled release',
       size: match?.[1]?.trim() || 'Size unknown',
       category: match?.[2]?.trim() || 'Uncategorized',

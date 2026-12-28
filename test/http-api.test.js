@@ -32,7 +32,8 @@ test('validates each mutation before local work, then serves the public response
   const sourceUrl = 'https://iptorrents.com/download/fixture?passkey=fixture-secret'
   const csrfFeed = 'https://iptorrents.com/t.rss?u=fixture;tp=fixture;29;pins;download'
   const xml = `<rss><channel><title>Fixture</title><item><title>Fixture Movie</title>
-    <link>${sourceUrl}</link><description>4 GB; Movie/HD (S:5 L:1)</description></item></channel></rss>`
+    <link>${sourceUrl}</link><guid>https://iptorrents.com/t/7956382</guid>
+    <description>4 GB; Movie/HD (S:5 L:1)</description></item></channel></rss>`
   vi.mocked(readFile).mockResolvedValue(csrfFeed)
   const clientFetch = globalThis.fetch
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(xml, {
@@ -83,8 +84,11 @@ test('validates each mutation before local work, then serves the public response
   const relay = await get('/api/relay/status')
   const feed = await get('/api/feed')
   const itemId = feed.items[0].id
-  assert.ok(!JSON.stringify(feed).includes('fixture-secret'))
-  assert.ok(!Object.hasOwn(feed.items[0], 'sourceUrl'))
+  for (const result of [feed, await get('/api/feed?q=Fixture+Movie')]) {
+    assert.equal(result.items[0].iptorrentsUrl, 'https://iptorrents.com/torrent.php?id=7956382')
+    assert.ok(!JSON.stringify(result).includes('fixture-secret'))
+    assert.ok(!Object.hasOwn(result.items[0], 'sourceUrl'))
+  }
 
   const post = async (route, body, overrides = {}) => {
     const response = await clientFetch(base + route, {

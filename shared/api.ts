@@ -20,6 +20,7 @@ export type RadarRelease = {
   leechers: number
   publishedAt: string
   publishedLabel: string
+  iptorrentsUrl?: string
   posterUrl?: string
   avFit?: ReelCertified
 }

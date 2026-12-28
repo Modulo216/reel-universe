@@ -24,7 +24,7 @@ test('parses IPTorrents RSS metadata', () => {
     <title>IPT</title><description>IPT - Recommended</description>
     <lastBuildDate>Tue, 22 Dec 2026 15:11:36 +0000</lastBuildDate>
     <item><title>Example Release 1080p</title><link>https://iptorrents.com/download/example</link>
-      <guid>https://iptorrents.com/download/example</guid>
+      <guid isPermaLink="true">https://iptorrents.com/t/7956382</guid>
       <pubDate>Tue, 22 Dec 2026 05:01:52 +0000</pubDate>
       <description>1.35 GB; TV/Web-DL (S:2071 L:10)</description>
       <enclosure url="https://iptorrents.com/download/example" type="application/x-bittorrent" />
@@ -36,6 +36,7 @@ test('parses IPTorrents RSS metadata', () => {
   assert.deepEqual(feed.items[0], {
     sourceKey: 'https://iptorrents.com/download/example',
     sourceUrl: 'https://iptorrents.com/download/example',
+    iptorrentsUrl: 'https://iptorrents.com/torrent.php?id=7956382',
     title: 'Example Release 1080p',
     size: '1.35 GB',
     category: 'TV/Web-DL',
@@ -44,6 +45,24 @@ test('parses IPTorrents RSS metadata', () => {
     publishedAt: '2026-12-22T05:01:52.000Z',
     publishedLabel: 'Added 10h ago',
   })
+})
+
+test('builds details links only from recognized IPTorrents release URLs', () => {
+  const xml = `<rss><channel>
+    <item><enclosure url="https://iptorrents.com/download.php/123/fixture.torrent?passkey=private"/></item>
+    <item><guid>https://iptorrents.com.evil.example/t/456</guid></item>
+    <item><guid>https://iptorrents.com/t/456extra</guid></item>
+    <item><guid>https://iptorrents.com/t/789/fixture?passkey=private</guid></item>
+    <item><guid>http://iptorrents.com/t/987</guid></item>
+  </channel></rss>`
+
+  assert.deepEqual(parseRssFeed(xml).items.map((item) => item.iptorrentsUrl), [
+    'https://iptorrents.com/torrent.php?id=123',
+    undefined,
+    undefined,
+    'https://iptorrents.com/torrent.php?id=789',
+    undefined,
+  ])
 })
 
 test('includes the year when an older item uses a calendar date', () => {
