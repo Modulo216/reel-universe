@@ -66,8 +66,10 @@ Verification on Node.js 24.23.0. `npm run check` passed both type checks, all 10
 
 ## 8. Vue frontend
 
-- [ ] Convert the shared components, `src/main.js`, and navigation and playback helpers. Type component props and events and update the `index.html` entrypoint when `src/main.ts` is ready.
-- [ ] Convert Radar, Relay, and Library in separate commits using `<script setup lang="ts">` and the public API types. Check the browser interactions for each view and preserve focus movement, refresh behavior, and playback destination selection on webOS.
+- [x] Converted the Vue entrypoint, shared components, and navigation helper to TypeScript. Typed props, emits, and DOM refs, and kept Plex playback on the shared API contract. `index.html` now loads `src/main.ts`.
+- [x] Converted Radar, Relay, and Library to `<script setup lang="ts">` using the response types in `shared/api.ts`. The Vue type check now covers the entire frontend without `allowJs`. Vite still targets `chrome68`.
+
+Verification on Node.js 24.23.0. `npm run check` passed both type checks, all 106 tests across 19 files, and the Vite build. Local Chrome smoke tests against mocked APIs covered Radar search and posters, duplicate warnings and handoff, Relay download progress during an in-flight completed scan, promotion and removal-dialog focus, and Library refresh and playback. The smoke test simulated webOS user-agent detection and the remote Back key. Testing on physical TVs remains in Batch 10.
 
 ## 9. Server and CLI cutover
 

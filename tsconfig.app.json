@@ -6,7 +6,6 @@
     "moduleResolution": "Bundler",
     "types": ["vite/client"],
     "strict": true,
-    "allowJs": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
