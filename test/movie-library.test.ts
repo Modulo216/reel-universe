@@ -3,9 +3,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'vitest'
+import type { TestContext } from 'vitest'
 import { findMovieLibraryMatches, findMovieSearchMatches } from '../server/movie-library.ts'
 
-async function movieDirectory({ onTestFinished }, filenames) {
+async function movieDirectory({ onTestFinished }: TestContext, filenames: string[]) {
   const movieDir = await mkdtemp(path.join(tmpdir(), 'reel-movie-library-'))
   onTestFinished(() => rm(movieDir, { recursive: true, force: true }))
   for (const filename of filenames) {
@@ -16,7 +17,7 @@ async function movieDirectory({ onTestFinished }, filenames) {
   return { movieDir }
 }
 
-async function matchedFilenames(query, options) {
+async function matchedFilenames(query: string, options: Parameters<typeof findMovieSearchMatches>[1]) {
   return (await findMovieSearchMatches(query, options)).map(({ filename }) => filename)
 }
 

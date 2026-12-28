@@ -30,7 +30,7 @@ test('does not clear a promoted torrent before either threshold', () => {
 })
 
 test('never clears partially or unpromoted torrent data', () => {
-  for (const promotionState of ['ready', 'partial', 'blocked', 'empty']) {
+  for (const promotionState of ['ready', 'partial', 'blocked', 'empty'] as const) {
     const clearance = evaluateRemovalClearance({ secondsSeeding: 30 * 86_400, uploadRatio: 3 }, promotionState, thresholds)
     assert.equal(clearance.eligible, false)
   }

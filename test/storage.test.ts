@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
 import { test, vi } from 'vitest'
 import { findStorageMount } from '../server/storage.ts'
 
-vi.mock('node:child_process', () => ({ execFile: vi.fn() }))
+const execFile = vi.hoisted(() => vi.fn<(
+  command: string, args: string[], options: { timeout: number },
+  callback: (error: Error | null, result?: { stdout: string }) => void,
+) => void>())
+vi.mock('node:child_process', () => ({ execFile }))
 
 test('reads the first mount and accepts extra fields and missing UUIDs', async () => {
   execFile.mockImplementationOnce((command, args, options, callback) => {

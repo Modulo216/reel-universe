@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { getRelayDownloads, getRelayTorrents, mapActiveDownload } from '../server/relay.ts'
+import type { transmissionRpc } from '../server/transmission.ts'
 
 test('reads fresh download progress while a completed torrent is still being checked', { timeout: 2_000 }, async () => {
-  const scanStarted = Promise.withResolvers()
-  const finishScan = Promise.withResolvers()
+  const scanStarted = Promise.withResolvers<void>()
+  const finishScan = Promise.withResolvers<void>()
   const completed = { id: 1, percentDone: 1, leftUntilDone: 0 }
   const active = { id: 2, status: 4, percentDone: 0.2, totalSize: 100, leftUntilDone: 80 }
 
@@ -17,7 +18,7 @@ test('reads fresh download progress while a completed torrent is still being che
     },
     getPlex: async () => ({ online: false }),
   })
-  const rpc = async (method, { fields }) => {
+  const rpc: typeof transmissionRpc<'torrent-get'> = async (method, { fields }) => {
     assert.equal(method, 'torrent-get')
     assert.ok(fields.includes('percentDone'))
     assert.ok(fields.includes('peersSendingToUs'))

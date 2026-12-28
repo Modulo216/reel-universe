@@ -5,7 +5,7 @@ import { transmissionRpc } from '../server/transmission.ts'
 test('decodes the fields used by each Transmission method', async ({ onTestFinished }) => {
   const mockedFetch = vi.spyOn(globalThis, 'fetch')
   onTestFinished(() => mockedFetch.mockRestore())
-  const complete = (args) => Response.json({ result: 'success', arguments: args })
+  const complete = (args: unknown) => Response.json({ result: 'success', arguments: args })
   mockedFetch
     .mockResolvedValueOnce(complete({ version: '4.1.5', downloadDir: '/fixture' }))
     .mockResolvedValueOnce(complete({
@@ -37,7 +37,7 @@ test('rejects malformed envelopes and torrent records without reporting a succes
       arguments: { torrents: [{ id: 7, files: [{ name: 'fixture.mkv', length: '400', bytesCompleted: 400 }] }] },
     }))
 
-  const args = { fields: ['id', 'files'] }
+  const args = { fields: ['id', 'files'] } as const
   await assert.rejects(transmissionRpc('torrent-get', args), { message: 'Transmission returned an invalid RPC response.' })
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await assert.rejects(transmissionRpc('torrent-get', args), { message: 'Transmission returned invalid data for torrent-get.' })

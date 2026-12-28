@@ -13,15 +13,25 @@ import { findStorageMount } from '../server/storage.ts'
 
 const exec = promisify(execFile)
 
+type Settings = ReturnType<typeof readConfig>
+type SetupOptions = {
+  projectDir?: string
+  env?: NodeJS.ProcessEnv
+  findMount?: (root: string) => Promise<{ uuid: string | null }>
+  lanAddress?: () => string
+}
+type SetupCheck = [label: string, passed: boolean | null, detail?: string]
+
 function localLanAddress() {
-  const addresses = Object.values(networkInterfaces()).flat().filter((entry) => (
+  const addresses = Object.values(networkInterfaces()).flat().flatMap((entry) => (
     entry && !entry.internal && entry.family === 'IPv4' && /^(?:192\.168\.|10\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(entry.address)
-  )).map(({ address }) => address)
+      ? [entry.address] : []
+  ))
   const unique = [...new Set(addresses)]
   return unique.length === 1 ? unique[0] : ''
 }
 
-function quotedSetting(value) {
+function quotedSetting(value: string) {
   const quote = ['"', "'", '`'].find((character) => !String(value).includes(character))
   if (!quote || /[\r\n]/.test(value)) throw new Error('Use a single-line value in config/reel.env.')
   return quote + value + quote
@@ -29,19 +39,19 @@ function quotedSetting(value) {
 
 export async function createSetupConfig({
   projectDir = PROJECT_ROOT, env = process.env, findMount = findStorageMount, lanAddress = localLanAddress,
-} = {}) {
+}: SetupOptions = {}) {
   const configPath = path.join(projectDir, CONFIG_FILE)
   if (existsSync(configPath)) return false
   const baseline = readConfig({ projectDir, env })
   const uuid = baseline.storageUuid || (await findMount(baseline.storageRoot)).uuid
   const tokenPath = path.relative(projectDir, baseline.plexTokenFile)
-  const defaults = {
+  const defaults: Record<string, string> = {
     REEL_PUBLIC_HOST: lanAddress(),
     REEL_STORAGE_UUID: uuid || '',
     PLEX_TOKEN_FILE: tokenPath === DEFAULT_PLEX_TOKEN_FILE ? tokenPath : baseline.plexTokenFile,
   }
   const template = await readFile(new URL('../config/reel.env.example', import.meta.url), 'utf8')
-  const content = template.replace(/^(?:# )?([A-Z][A-Z0-9_]*)=.*$/gm, (line, key) => {
+  const content = template.replace(/^(?:# )?([A-Z][A-Z0-9_]*)=.*$/gm, (line, key: string) => {
     const value = env[key] ?? defaults[key]
     return value === undefined ? line : `${key}=${quotedSetting(value)}`
   })
@@ -51,12 +61,12 @@ export async function createSetupConfig({
     await writeFile(configPath, content, { flag: 'wx', mode: 0o600 })
     return true
   } catch (error) {
-    if (error.code === 'EEXIST') return false
+    if (error instanceof Error && 'code' in error && error.code === 'EEXIST') return false
     throw error
   }
 }
 
-export async function checkHardLinks(downloadDir, movieDir) {
+export async function checkHardLinks(downloadDir: string, movieDir: string) {
   const [source, destination] = await Promise.all([realpath(downloadDir), realpath(movieDir)])
   if (source !== downloadDir || destination !== movieDir) throw new Error('Use real movie and download directory paths.')
   const scratch = []
@@ -71,12 +81,12 @@ export async function checkHardLinks(downloadDir, movieDir) {
   }
 }
 
-async function privateFile(file) {
+async function privateFile(file: string) {
   const info = await stat(file).catch(() => null)
   return Boolean(info?.isFile() && info.size && (info.mode & 0o777) === 0o600)
 }
 
-async function checkFeed(file) {
+async function checkFeed(file: string) {
   if (!(await privateFile(file))) return false
   try {
     return Boolean(validateRecommendedFeedUrl(await readFile(file, 'utf8')))
@@ -85,23 +95,24 @@ async function checkFeed(file) {
   }
 }
 
-async function runChecks(settings) {
+async function runChecks(settings: Settings) {
   const storage = await findStorageMount(settings.storageRoot)
   const mounted = Boolean(settings.storageUuid && storage.uuid === settings.storageUuid)
-  const checks = await Promise.all([
-    Promise.resolve(['Node.js', true, process.version]),
-    Promise.resolve(['LAN address', Boolean(settings.publicUrl), settings.publicUrl?.origin || 'Set REEL_PUBLIC_HOST to the server hostname or address.']),
+  const pendingChecks: (SetupCheck | Promise<SetupCheck>)[] = [
+    ['Node.js', true, process.version],
+    ['LAN address', Boolean(settings.publicUrl), settings.publicUrl?.origin || 'Set REEL_PUBLIC_HOST to the server hostname or address.'],
     exec(settings.ffprobeBinary, ['-version'], { timeout: 2_000 })
-      .then(() => ['ffprobe', true], () => ['ffprobe', false, 'Install ffmpeg or set FFPROBE_BINARY.']),
-    Promise.resolve(['Storage mount', mounted, mounted ? settings.storageRoot : 'Mount the drive and verify REEL_STORAGE_ROOT and REEL_STORAGE_UUID.']),
+      .then<SetupCheck, SetupCheck>(() => ['ffprobe', true], () => ['ffprobe', false, 'Install ffmpeg or set FFPROBE_BINARY.']),
+    ['Storage mount', mounted, mounted ? settings.storageRoot : 'Mount the drive and verify REEL_STORAGE_ROOT and REEL_STORAGE_UUID.'],
     mounted ? checkHardLinks(settings.downloadDir, settings.movieDir)
-      .then(() => ['Relay hard links', true], () => ['Relay hard links', false, 'Check that both configured folders are writable and share a filesystem.'])
-      : Promise.resolve(['Relay hard links', null, 'Check the storage mount first.']),
-    checkFeed(settings.feedConfigPath).then((valid) => ['IPTorrents feed', valid, valid ? undefined : `Check that ${settings.feedConfigPath} contains the Recommended Torrents download RSS URL and has file mode 600.`]),
-    transmissionResponds(settings.transmissionRpcUrl).then((valid) => ['Transmission RPC', valid, valid ? undefined : 'Check TRANSMISSION_RPC_URL and the Transmission service.']),
+      .then<SetupCheck, SetupCheck>(() => ['Relay hard links', true], () => ['Relay hard links', false, 'Check that both configured folders are writable and share a filesystem.'])
+      : ['Relay hard links', null, 'Check the storage mount first.'],
+    checkFeed(settings.feedConfigPath).then<SetupCheck>((valid) => ['IPTorrents feed', valid, valid ? undefined : `Check that ${settings.feedConfigPath} contains the Recommended Torrents download RSS URL and has file mode 600.`]),
+    transmissionResponds(settings.transmissionRpcUrl).then<SetupCheck>((valid) => ['Transmission RPC', valid, valid ? undefined : 'Check TRANSMISSION_RPC_URL and the Transmission service.']),
     checkPlexLibrary(settings),
-    privateFile(settings.tmdbTokenFile).then((valid) => ['TMDB token', valid || null, valid ? undefined : 'Optional for Radar artwork. Store it in a private file with mode 600.']),
-  ])
+    privateFile(settings.tmdbTokenFile).then<SetupCheck>((valid) => ['TMDB token', valid || null, valid ? undefined : 'Optional for Radar artwork. Store it in a private file with mode 600.']),
+  ]
+  const checks = await Promise.all(pendingChecks)
   for (const [label, valid, detail] of checks) {
     const status = valid === null ? 'SKIP' : valid ? 'OK' : 'CHECK'
     console.log(`${status.padEnd(5)} ${label}${detail ? ` · ${detail}` : ''}`)
@@ -109,8 +120,8 @@ async function runChecks(settings) {
   return checks.every(([, valid]) => valid !== false)
 }
 
-async function transmissionResponds(url) {
-  const headers = { 'Content-Type': 'application/json' }
+async function transmissionResponds(url: URL) {
+  const headers = new Headers({ 'Content-Type': 'application/json' })
   const request = () => fetch(url, {
     method: 'POST', headers, body: JSON.stringify({ method: 'session-get' }),
     redirect: 'error', signal: AbortSignal.timeout(3_000),
@@ -121,7 +132,7 @@ async function transmissionResponds(url) {
       const session = response.headers.get('x-transmission-session-id')
       await response.body?.cancel()
       if (!session) return false
-      headers['X-Transmission-Session-Id'] = session
+      headers.set('X-Transmission-Session-Id', session)
       response = await request()
     }
     if (response.ok) {
@@ -134,8 +145,8 @@ async function transmissionResponds(url) {
   return false
 }
 
-export async function checkPlexLibrary(settings) {
-  const inaccessible = ['Plex', false, 'Check PLEX_BASE_URL and whether the token in PLEX_TOKEN_FILE can access the Plex library.']
+export async function checkPlexLibrary(settings: Pick<Settings, 'movieDir' | 'plexTokenFile' | 'plexApiUrl'>): Promise<SetupCheck> {
+  const inaccessible: SetupCheck = ['Plex', false, 'Check PLEX_BASE_URL and whether the token in PLEX_TOKEN_FILE can access the Plex library.']
   if (!(await privateFile(settings.plexTokenFile))) return inaccessible
   try {
     const token = (await readFile(settings.plexTokenFile, 'utf8')).trim()
@@ -155,7 +166,7 @@ export async function checkPlexLibrary(settings) {
   }
 }
 
-async function prepareWebOs(destination, publicUrl) {
+async function prepareWebOs(destination: string, publicUrl: URL) {
   if (/["'&<>]/.test(publicUrl.hostname)) throw new Error('Use a valid hostname or IP address for the webOS launcher.')
   const source = path.join(PROJECT_ROOT, 'webos')
   const html = await readFile(path.join(source, 'index.html'), 'utf8')
@@ -165,7 +176,7 @@ async function prepareWebOs(destination, publicUrl) {
   await writeFile(path.join(destination, 'index.html'), html.replaceAll(urlPlaceholder, () => publicUrl.href))
 }
 
-async function packageWebOs({ configFile, publicUrl }) {
+async function packageWebOs({ configFile, publicUrl }: Pick<Settings, 'configFile' | 'publicUrl'>) {
   if (!existsSync(configFile) && !process.env.REEL_PUBLIC_URL && !process.env.REEL_PUBLIC_HOST) {
     throw new Error('Run npm run setup first or set REEL_PUBLIC_HOST to the server address.')
   }
@@ -180,7 +191,9 @@ async function packageWebOs({ configFile, publicUrl }) {
     try {
       await exec('ares-package', ['-o', staging, launcher], { timeout: 30_000 })
     } catch (error) {
-      if (error.code === 'ENOENT') throw new Error('Install the LG webOS CLI on the server with npm install -g @webos-tools/cli.')
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+        throw new Error('Install the LG webOS CLI on the server with npm install -g @webos-tools/cli.')
+      }
       throw error
     }
 
@@ -214,7 +227,7 @@ async function main() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
-    console.error(error.message)
+    console.error(error instanceof Error ? error.message : String(error))
     process.exitCode = 1
   })
 }

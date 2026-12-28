@@ -73,9 +73,11 @@ Verification on Node.js 24.23.0. `npm run check` passed both type checks, all 10
 
 ## 9. Server and CLI cutover
 
-- [ ] Rename the server and CLI entrypoints when their imports are ready. Update `package.json`, `vite.config.js` or its replacement, and the shell references in `start.sh`, `service-pid.sh`, `deploy.sh`, and `activate-release.sh` in the same batch as the corresponding rename. Keep Bash and the webOS launcher template in their native formats.
-- [ ] During the cutover, recognize both exact `server/index.js` and `server/index.ts` process paths so activation can stop the current JavaScript release and recover from a failed TypeScript release. Test PID matching, stop/start, health checks, and rollback from the staged TypeScript release to `v4.1.0` on Linux.
-- [ ] Move the remaining JavaScript tests and tooling configs as appropriate. Update startup syntax checks, test discovery, and any permanent docs that name old entrypoints. Confirm that Zod is installed from the updated lockfile on the server before activation and that the rollback dependencies remain available.
+- [x] Converted the server entrypoint, setup, TV enrollment, runtime configuration CLI, and Vite and Vitest configs to TypeScript. Updated the npm commands, syntax checks, and shell callers. Bash and the webOS launcher template retain their native formats.
+- [x] The service PID check recognizes both exact entrypoint paths. A Linux test covers both paths, a similarly named script, and a different checkout. In an ARM64 Linux container, a staged TypeScript release failed its final health check and rolled back to the actual v4.1.0 server and start script. A healthy staged release then started and served the build.
+- [x] Converted 12 existing suites to TypeScript. Vitest still discovers the six JavaScript integration suites with partial service mocks. Verified the staged preflight rejects missing Zod before stopping the legacy server. After installing Zod from the new lockfile, the original runtime dependencies remained available for rollback.
+
+Verification used Node.js 24.23.0 on macOS and 24.24.0 on ARM64 Linux. `npm run check` passed both type checks and the Chrome 68 build on both platforms. Linux passed all 107 tests across 20 files. macOS passed 106 tests and skipped the Linux PID test. ShellCheck and Bash syntax checks passed for the edited scripts. The Linux rehearsal also exercised `npm start`, setup checks against local service fixtures, the TV CLI’s interactive-terminal guard, and package build and download with a stub LG packager. Production and physical TVs remain for Batch 10.
 
 ## 10. Review and merge
 

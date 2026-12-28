@@ -5,11 +5,12 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'vitest'
+import type { TestContext } from 'vitest'
 import { CONFIG_FILE, readConfig } from '../server/config.ts'
-import { checkHardLinks, checkPlexLibrary, createSetupConfig } from '../scripts/setup.js'
-import { registerPlaybackTvs } from '../scripts/setup-tv.js'
+import { checkHardLinks, checkPlexLibrary, createSetupConfig } from '../scripts/setup.ts'
+import { registerPlaybackTvs } from '../scripts/setup-tv.ts'
 
-async function workspace({ onTestFinished }) {
+async function workspace({ onTestFinished }: TestContext) {
   const directory = await mkdtemp(path.join(await realpath(tmpdir()), 'reel-setup-'))
   onTestFinished(() => rm(directory, { recursive: true, force: true }))
   return directory
@@ -33,9 +34,10 @@ test('TV setup asks only for a unique ID and preserves existing settings and pai
     log: () => {},
     ask: async (prompt) => {
       assert.match(prompt, /^TV ID/)
-      assert.ok(answers.length)
       if (answers.length === 1) await writeFile(file, JSON.stringify([existing, concurrent]))
-      return answers.shift()
+      const answer = answers.shift()
+      assert.ok(typeof answer === 'string')
+      return answer
     },
   }), 1)
   const added = { id: 'guest-room', mac: '02:00:00:00:00:02', plexClientId: 'plex-guest-room' }
@@ -60,7 +62,9 @@ test('TV setup suggests available IDs and lets Enter accept or a dash skip', asy
   const answers = [['living-room-tv-2', ''], ['living-room-tv-3', ''], ['lg-tv', '-']]
   assert.equal(await registerPlaybackTvs(tvs, {
     file, log: () => {}, ask: async (prompt) => {
-      const [expected, answer] = answers.shift()
+      const next = answers.shift()
+      assert.ok(next)
+      const [expected, answer] = next
       assert.ok(prompt.includes(`[${expected}]`), prompt)
       return answer
     },
@@ -92,7 +96,7 @@ test('fresh setup records the mounted drive and honors one port for local health
   assert.equal(settings.storageUuid, 'fixture-drive')
   assert.equal(settings.movieDir, path.join(storage, 'movies'))
   assert.equal(settings.downloadDir, path.join(storage, 'torrents/complete'))
-  assert.equal(settings.publicUrl.origin, 'http://192.168.1.70:8881')
+  assert.equal(settings.publicUrl?.origin, 'http://192.168.1.70:8881')
   assert.equal(settings.healthUrl.href, 'http://127.0.0.1:8881/api/status')
   assert.equal(settings.plexPlaybackUrl.origin, 'http://192.168.1.70:32400')
   assert.equal(settings.transmissionRpcUrl.port, '9092')
@@ -100,7 +104,7 @@ test('fresh setup records the mounted drive and honors one port for local health
   assert.equal(settings.plexTokenFile, path.join(projectDir, 'config/plex-token'))
   assert.equal(settings.clearSeedDays, 14)
   assert.equal(settings.clearRatio, 1)
-  assert.equal(readConfig({ projectDir, env: { PORT: '9999' } }).publicUrl.port, '9999')
+  assert.equal(readConfig({ projectDir, env: { PORT: '9999' } }).publicUrl?.port, '9999')
 })
 
 test('setup preserves an existing installation’s credentials, thresholds and edited settings', async (t) => {
@@ -122,7 +126,8 @@ test('setup preserves an existing installation’s credentials, thresholds and e
   assert.equal(await createSetupConfig({ projectDir, env, findMount: noMountProbe }), true)
   const upgraded = readConfig({ projectDir, env: {} })
   assert.equal(upgraded.storageUuid, original.storageUuid)
-  assert.equal(upgraded.publicUrl.origin, original.publicUrl.origin)
+  assert.ok(original.publicUrl)
+  assert.equal(upgraded.publicUrl?.origin, original.publicUrl.origin)
   assert.equal(upgraded.plexTokenFile, original.plexTokenFile)
   assert.equal(upgraded.clearSeedDays, 21)
   assert.equal(upgraded.clearRatio, 1.5)
@@ -196,17 +201,21 @@ test('setup requires a valid Plex token and a library for the movie directory', 
     response.end(JSON.stringify({ MediaContainer: { Directory: [{ Location: [{ path: movieDir }] }] } }))
   })
   server.listen(0, '127.0.0.1')
-  t.onTestFinished(() => new Promise((resolve) => server.close(resolve)))
+  t.onTestFinished(() => new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())))
   await once(server, 'listening')
-  const settings = { movieDir, plexTokenFile, plexApiUrl: `http://127.0.0.1:${server.address().port}` }
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const settings = { movieDir, plexTokenFile, plexApiUrl: new URL(`http://127.0.0.1:${address.port}`) }
 
   await writeFile(plexTokenFile, 'valid-fixture-token\n', { mode: 0o600 })
   assert.deepEqual(await checkPlexLibrary(settings), ['Plex', true])
   const mismatched = await checkPlexLibrary({ ...settings, movieDir: path.join(projectDir, 'other-movies') })
   assert.equal(mismatched[1], false)
+  assert.ok(mismatched[2])
   assert.match(mismatched[2], /using the same path/)
   await writeFile(plexTokenFile, 'invalid-fixture-token\n')
   const unauthorized = await checkPlexLibrary(settings)
   assert.equal(unauthorized[1], false)
+  assert.ok(unauthorized[2])
   assert.match(unauthorized[2], /PLEX_TOKEN_FILE/)
 })

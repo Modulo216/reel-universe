@@ -6,13 +6,13 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
-    "setup": "node scripts/setup.js",
-    "setup:tv": "node scripts/setup-tv.js",
-    "package:webos": "node scripts/setup.js --webos-package",
-    "start": "node server/index.js",
+    "setup": "node scripts/setup.ts",
+    "setup:tv": "node scripts/setup-tv.ts",
+    "package:webos": "node scripts/setup.ts --webos-package",
+    "start": "node server/index.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.node.json && vue-tsc -p tsconfig.app.json",
-    "check": "node --check server/index.js && node --check server/http-server.ts && node --check server/av-fit.ts && node --check server/feed.ts && node --check server/media-verification.ts && node --check server/playback-devices.ts && node --check server/plex-playback.ts && node --check server/relay.ts && node --check server/radar-transmission.ts && npm run typecheck && npm test && vite build",
+    "check": "node --check server/index.ts && node --check scripts/runtime-config.ts && node --check scripts/setup.ts && node --check scripts/setup-tv.ts && npm run typecheck && npm test && vite build",
     "predeploy": "npm run check",
     "deploy": "./scripts/deploy.sh"
   },

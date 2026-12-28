@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { PROJECT_ROOT, readConfig } from '../server/config.ts'
 
-async function report(action, projectDir) {
+async function report(action: string | undefined, projectDir: string) {
   const settings = readConfig({ projectDir })
   if (action === 'port') return console.log(settings.port)
   if (action === 'health-url') return console.log(settings.healthUrl.href)
@@ -26,6 +26,6 @@ async function report(action, projectDir) {
 try {
   await report(process.argv[2], process.argv[3] || PROJECT_ROOT)
 } catch (error) {
-  console.error(error.message)
+  console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1
 }

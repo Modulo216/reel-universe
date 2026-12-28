@@ -22,11 +22,12 @@ test('rejects torrent sources outside IPTorrents before fetching or contacting T
 })
 
 test('fetches approved metainfo and starts the torrent in the configured destination', async () => {
-  const requests = []
+  const requests: { url: string; redirect?: RequestInit['redirect'] }[] = []
   let rpcCall
   const result = await addRadarTorrent(source, {
     findMatches: async () => [],
-    fetchImpl: async (url, { redirect }) => {
+    fetchImpl: async (url, { redirect } = {}) => {
+      assert.ok(url instanceof URL)
       requests.push({ url: url.href, redirect })
       return torrentResponse()
     },

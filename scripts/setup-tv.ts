@@ -8,13 +8,23 @@ import {
   readPlaybackDevices, validatePlaybackDevices,
 } from '../server/playback-devices.ts'
 import { parsePlexClients, plexRequest } from '../server/plex-playback.ts'
+import type { PlaybackDevice } from '../server/schemas/playback-devices.ts'
 
-async function appendDevices(file, additions) {
+type DiscoveredTv = Pick<PlaybackDevice, 'mac' | 'plexClientId'> & { name?: string | null; address: string }
+type RegistrationOptions = {
+  ask: (prompt: string) => Promise<string>
+  log?: (message: string) => void
+  file?: string
+}
+
+async function appendDevices(file: string, additions: PlaybackDevice[]) {
   const directory = path.dirname(file)
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const lockFile = `${file}.lock`
-  const lock = await open(lockFile, 'wx', 0o600).catch((error) => {
-    if (error.code === 'EEXIST') throw new Error('Another TV setup is saving this configuration. Try again once it finishes.')
+  const lock = await open(lockFile, 'wx', 0o600).catch((error: unknown) => {
+    if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+      throw new Error('Another TV setup is saving this configuration. Try again once it finishes.')
+    }
     throw error
   })
   try {
@@ -35,7 +45,7 @@ async function appendDevices(file, additions) {
   }
 }
 
-function suggestTvId(name, usedIds) {
+function suggestTvId(name: string, usedIds: Set<string>) {
   const slug = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'lg-tv'
   let id = slug.slice(0, MAX_PLAYBACK_DEVICE_ID_LENGTH).replace(/-$/, '')
@@ -46,11 +56,11 @@ function suggestTvId(name, usedIds) {
   return id
 }
 
-export async function registerPlaybackTvs(tvs, {
+export async function registerPlaybackTvs(tvs: DiscoveredTv[], {
   ask, log = console.log, file = fileURLToPath(PLAYBACK_DEVICES_FILE),
-}) {
+}: RegistrationOptions) {
   const existing = await readPlaybackDevices(file)
-  const additions = []
+  const additions: PlaybackDevice[] = []
   const usedIds = new Set(existing.map(({ id }) => id))
 
   for (const { name, address, mac, plexClientId } of tvs) {
@@ -102,8 +112,10 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch((error) => {
-    console.error(error.name === 'AbortError' ? 'TV setup cancelled.' : error.message)
-    process.exitCode = error.name === 'AbortError' ? 130 : 1
+  main().catch((error: unknown) => {
+    const cancelled = error instanceof Error && error.name === 'AbortError'
+    const message = error instanceof Error ? error.message : String(error)
+    console.error(cancelled ? 'TV setup cancelled.' : message)
+    process.exitCode = cancelled ? 130 : 1
   })
 }

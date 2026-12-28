@@ -21,7 +21,7 @@ test('enrollment joins discovered LG TVs to Plex and skips ambiguous matches', a
     { dst: '192.0.2.3', lladdr: '02:00:00:00:00:03', state: ['STALE'] },
     { dst: '192.0.2.4', lladdr: '02:00:00:00:00:04', state: ['REACHABLE'] },
   ]
-  const refreshed = []
+  const refreshed: string[] = []
   assert.deepEqual(await discoverPlaybackTvs(clients, {
     discoverAddresses: async () => new Set(['192.0.2.1', '192.0.2.2', '192.0.2.3', '192.0.2.4']),
     loadNeighbors: async () => neighbors.slice(),
@@ -34,16 +34,17 @@ test('enrollment joins discovered LG TVs to Plex and skips ambiguous matches', a
 })
 
 test('follows the matching TV across DHCP changes without keeping its old address', async () => {
-  const lease = new Map([['192.0.2.201', devices[1].mac.toLowerCase()]])
+  const denMac = devices[1].mac.toLowerCase()
+  const lease = new Map([['192.0.2.201', denMac]])
   const options = {
     loadDevices: async () => devices,
-    loadNeighbors: async (address) => [{ dst: address, lladdr: lease.get(address), state: ['REACHABLE'] }],
+    loadNeighbors: async (address?: string) => address ? [{ dst: address, lladdr: lease.get(address), state: ['REACHABLE'] }] : [],
     discoverAddresses: () => assert.fail('Direct TV playback does not use discovery'),
   }
   const expected = { id: 'den', address: '192.0.2.201', plexClientId: 'plex-den' }
   assert.deepEqual(await resolvePlaybackDestination('::ffff:192.0.2.201', options), { tv: expected })
 
-  lease.set('192.0.2.241', lease.get('192.0.2.201'))
+  lease.set('192.0.2.241', denMac)
   lease.set('192.0.2.201', devices[0].mac)
   assert.deepEqual(await resolvePlaybackDestination('192.0.2.241', options), { tv: { ...expected, address: '192.0.2.241' } })
   assert.deepEqual(await resolvePlaybackDestination('192.0.2.201', options), {
@@ -75,7 +76,7 @@ test('finds the chosen TV at its current DHCP address and checks its MAC', async
   const options = {
     tvId: 'den',
     loadDevices: async () => devices,
-    loadNeighbors: async (address) => address ? [] : [
+    loadNeighbors: async (address?: string) => address ? [] : [
       { ...den, dst: '192.0.2.201' },
       { dst: '192.0.2.213', lladdr: devices[0].mac, state: ['REACHABLE'] },
       den,

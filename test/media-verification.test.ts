@@ -18,8 +18,8 @@ test('verifies a 4K HEVC HDR10 and E-AC-3 media file', () => {
   assert.equal(result.state, 'verified')
   assert.equal(result.label, 'Reel Verified')
   assert.equal(result.summary, '4K · HEVC 10-bit · HDR10 · E-AC-3 5.1')
-  assert.equal(result.video.hdr, 'HDR10')
-  assert.equal(result.audio.channels, '5.1')
+  assert.equal(result.video?.hdr, 'HDR10')
+  assert.equal(result.audio?.channels, '5.1')
   assert.equal(result.durationSeconds, 7200.5)
 })
 
@@ -32,12 +32,12 @@ test('uses the default audio track for verification and playback warnings', () =
 
   const unsupported = analyzeProbe({ streams: [video, eac3, { ...flac, disposition: { default: 1 } }] }, { fileSizeBytes })
   assert.equal(unsupported.state, 'review')
-  assert.equal(unsupported.audio.codec, 'FLAC')
+  assert.equal(unsupported.audio?.codec, 'FLAC')
   assert.match(unsupported.warnings[0], /Audio codec flac/)
 
   const verified = analyzeProbe({ streams: [video, truehd, { ...eac3, disposition: { default: 1 } }] }, { fileSizeBytes })
   assert.equal(verified.state, 'verified')
-  assert.equal(verified.audio.codec, 'E-AC-3')
+  assert.equal(verified.audio?.codec, 'E-AC-3')
   assert.deepEqual(verified.warnings, [])
 })
 
@@ -49,7 +49,7 @@ test('uses the first audio track when no track is flagged as default', () => {
   ] }, { fileSizeBytes: 5 * 1024 ** 3 })
 
   assert.equal(result.state, 'compatible')
-  assert.equal(result.audio.codec, 'AAC')
+  assert.equal(result.audio?.codec, 'AAC')
 })
 
 test('flags TrueHD Atmos for native Plex audio transcoding', () => {
@@ -69,7 +69,7 @@ test('flags TrueHD Atmos for native Plex audio transcoding', () => {
   assert.equal(result.state, 'review')
   assert.equal(result.label, 'Review media')
   assert.equal(result.summary, '4K · HEVC 10-bit · Dolby Vision · TrueHD Atmos 7.1')
-  assert.equal(result.audio.atmos, true)
+  assert.equal(result.audio?.atmos, true)
   assert.equal(result.checks.premiumAudio, false)
   assert.match(result.warnings[0], /TrueHD may require audio transcoding/)
 })
@@ -142,8 +142,8 @@ test('handles optional ffprobe metadata and skips attached cover images', () => 
     ],
   })
   assert.equal(result.state, 'compatible')
-  assert.equal(result.video.codec, 'H.264')
-  assert.equal(result.audio.codec, 'AAC')
+  assert.equal(result.video?.codec, 'H.264')
+  assert.equal(result.audio?.codec, 'AAC')
   assert.equal(result.durationSeconds, null)
 })
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { analyzeAvFit, rankAvFitResults, sizeInGigabytes } from '../server/av-fit.ts'
 
-function release(id, title, size, seeders = 100) {
+function release(id: string, title: string, size: string, seeders = 100) {
   return { id, title, size, seeders }
 }
 
@@ -68,7 +68,7 @@ test('sorts all releases by AV fit and badges the first three qualifying release
 
   const ranked = rankAvFitResults(items)
   assert.deepEqual(ranked.slice(0, 3).map((item) => item.id), ['best', 'second', 'third'])
-  assert.deepEqual(ranked.slice(0, 3).map((item) => item.avFit.rank), [1, 2, 3])
+  assert.deepEqual(ranked.slice(0, 3).map((item) => item.avFit?.rank), [1, 2, 3])
   assert.deepEqual(ranked.slice(3).map((item) => item.id), ['plain', 'fourth', 'cam'])
   assert.ok(ranked.slice(3).every((item) => !item.avFit))
 })
@@ -151,8 +151,8 @@ test('ramps the size bonus to 7 GB, then uses seeds and date to break ties throu
 
   const ranked = rankAvFitResults(items)
   assert.deepEqual(ranked.map(({ id }) => id), ['middle', 'limit', 'target', 'almost', 'medium', 'small', 'over'])
-  assert.deepEqual(ranked.slice(0, 3).map(({ avFit }) => avFit.rank), [1, 2, 3])
-  assert.equal(analyzeAvFit(items.at(-1)).eligible, false)
+  assert.deepEqual(ranked.slice(0, 3).map(({ avFit }) => avFit?.rank), [1, 2, 3])
+  assert.equal(analyzeAvFit(items[items.length - 1]).eligible, false)
 })
 
 test('puts all title-and-year matches before higher-scoring releases from other years', () => {
@@ -188,7 +188,7 @@ test('distinguishes numbered Toy Story films and awards remaining badges to rela
   assert.deepEqual(ranked.map(({ avFit }) => avFit?.rank), [1, 2, 3])
   const relatedOnly = rankAvFitResults([items[0], items[2]], 'Toy Story')
   assert.equal(relatedOnly[0].id, 'five')
-  assert.equal(relatedOnly[0].avFit.rank, 1)
+  assert.equal(relatedOnly[0].avFit?.rank, 1)
 })
 
 test('treats Rambo III and Rambo 3 as one title and recognizes First Blood subtitles', () => {

@@ -9,7 +9,7 @@ source "$PROJECT_DIR/scripts/service-pid.sh"
 RUN_DIR="$PROJECT_DIR/run"
 PID_FILE="$RUN_DIR/reel-universe.pid"
 LOG_FILE="$RUN_DIR/reel-universe.log"
-settings=$("$NODE_BINARY" "$PROJECT_DIR/scripts/runtime-config.js" start)
+settings=$("$NODE_BINARY" "$PROJECT_DIR/scripts/runtime-config.ts" start)
 health_url=${settings%%$'\n'*}
 public_url=${settings#*$'\n'}
 
@@ -33,7 +33,7 @@ if curl -s --max-time 1 -- "$health_url" >/dev/null; then
 fi
 
 cd "$PROJECT_DIR"
-nohup "$NODE_BINARY" "$PROJECT_DIR/server/index.js" >> "$LOG_FILE" 2>&1 </dev/null &
+nohup "$NODE_BINARY" "$PROJECT_DIR/server/index.ts" >> "$LOG_FILE" 2>&1 </dev/null &
 server_pid=$!
 printf '%s\n' "$server_pid" > "$PID_FILE"
 

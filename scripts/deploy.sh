@@ -4,7 +4,7 @@ set -Eeuo pipefail
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 DEPLOY_HOST="${REEL_DEPLOY_HOST:-}"
 if [[ -z "$DEPLOY_HOST" ]]; then
-  DEPLOY_HOST=$(node "$PROJECT_DIR/scripts/runtime-config.js" deploy-host)
+  DEPLOY_HOST=$(node "$PROJECT_DIR/scripts/runtime-config.ts" deploy-host)
 fi
 REMOTE_DIR="${REEL_DEPLOY_DIR:-/storage/apps/reel-universe}"
 SSH_OPTIONS=(-o BatchMode=yes -o ConnectTimeout=10)
