@@ -1,30 +1,33 @@
-<script setup>
+<script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import type { ApiError, LibraryItem, LibraryResponse } from '../../shared/api.ts'
 import LibraryPoster from '../components/LibraryPoster.vue'
 import PlaybackDestinationPicker from '../components/PlaybackDestinationPicker.vue'
 import ReelToast from '../components/ReelToast.vue'
 import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
 import RefreshButton from '../components/RefreshButton.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
-import { requestPlexPlayback } from '../plex-playback.js'
-import { moveViewTab } from '../view-navigation.js'
+import { requestPlexPlayback } from '../plex-playback.ts'
+import type { PlaybackDestination, Toast, ToastTone } from '../ui-types.ts'
+import { arrowDirections, moveViewTab } from '../view-navigation.ts'
+import type { ViewName } from '../view-navigation.ts'
 
-const emit = defineEmits(['navigate'])
-const items = ref([])
+const emit = defineEmits<{ navigate: [view: ViewName] }>()
+const items = ref<LibraryItem[]>([])
 const loading = ref(true)
 const refreshing = ref(false)
-const plexOnline = ref(null)
-const selected = ref(null)
+const plexOnline = ref<boolean | null>(null)
+const selected = ref<string | null>(null)
 const playing = ref(false)
-const destinationChoice = ref(null)
+const destinationChoice = ref<PlaybackDestination | null>(null)
 const error = ref('')
-const toast = ref(null)
+const toast = ref<Toast | null>(null)
 const csrfToken = ref('')
 const clock = ref(new Date())
-let loadController
-let refreshTimer
-let clockTimer
-let toastTimer
+let loadController: AbortController | undefined
+let refreshTimer: number | undefined
+let clockTimer: number | undefined
+let toastTimer: number | undefined
 
 const selectedItem = computed(() => items.value.find((item) => item.id === selected.value) ?? null)
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
@@ -37,7 +40,7 @@ const playLabels = {
   multipart: 'Open this title in Plex',
 }
 
-function fileDetails(item) {
+function fileDetails(item: LibraryItem) {
   const bytes = Number(item.size)
   const duration = Math.round(Number(item.verification?.durationSeconds) / 60)
   return [
@@ -46,14 +49,7 @@ function fileDetails(item) {
   ].filter(Boolean).join(' · ')
 }
 
-async function readJson(url, options) {
-  const response = await fetch(url, options)
-  const payload = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(payload.error || 'Reel Library could not complete the request.')
-  return payload
-}
-
-function showToast(title, message, tone = 'success') {
+function showToast(title: string, message: string, tone: ToastTone = 'success') {
   window.clearTimeout(toastTimer)
   toast.value = { title, message, tone }
   toastTimer = window.setTimeout(() => { toast.value = null }, 7000)
@@ -66,11 +62,18 @@ async function loadLibrary() {
   loadController = new AbortController()
   const { signal } = loadController
   try {
-    const payload = await readJson('/api/library', { signal })
-    const focusedId = document.activeElement?.dataset.libraryCard
-    items.value = payload.items
-    plexOnline.value = payload.plexOnline
-    csrfToken.value = payload.csrfToken
+    const response = await fetch('/api/library', { signal })
+    const payload: unknown = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      const { error } = (payload ?? {}) as Partial<ApiError>
+      throw new Error(error || 'Reel Library could not complete the request.')
+    }
+    const library = payload as LibraryResponse
+    const active = document.activeElement
+    const focusedId = active instanceof HTMLElement ? active.dataset.libraryCard : undefined
+    items.value = library.items
+    plexOnline.value = library.plexOnline
+    csrfToken.value = library.csrfToken
     if (selected.value && !selectedItem.value) {
       closeDetails()
       showToast('Video unavailable', 'This download is no longer seeding.', 'warning')
@@ -80,19 +83,20 @@ async function loadLibrary() {
       focus(document.querySelector('[data-library-card]') || document.querySelector('[data-refresh-button]'))
     }
   } catch (loadError) {
-    if (!signal.aborted) error.value = loadError.message
+    if (!signal.aborted) error.value = loadError instanceof Error ? loadError.message : String(loadError)
   } finally {
     loading.value = false
     refreshing.value = false
   }
 }
 
-function focus(element) {
-  element?.focus({ preventScroll: true })
-  element?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+function focus(element: Element | null | undefined) {
+  if (!(element instanceof HTMLElement)) return
+  element.focus({ preventScroll: true })
+  element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 
-async function openDetails(item) {
+async function openDetails(item: LibraryItem) {
   selected.value = item.id
   toast.value = null
   await nextTick()
@@ -104,7 +108,7 @@ async function closeDetails() {
   const id = selected.value
   selected.value = null
   await nextTick()
-  const card = [...document.querySelectorAll('[data-library-card]')].find((element) => element.dataset.libraryCard === id)
+  const card = [...document.querySelectorAll<HTMLElement>('[data-library-card]')].find((element) => element.dataset.libraryCard === id)
   focus(card || document.querySelector('[data-library-card]') || document.querySelector('[data-refresh-button]'))
 }
 
@@ -122,14 +126,14 @@ async function playSelected() {
     }
     await finishPlayback('Sent to Plex', item.title)
   } catch (requestError) {
-    showToast('Playback failed', requestError.message, 'error')
+    showToast('Playback failed', requestError instanceof Error ? requestError.message : String(requestError), 'error')
     playing.value = false
     await nextTick()
     focus(document.querySelector('[data-library-play]') || document.querySelector('[data-library-close]'))
   }
 }
 
-async function finishPlayback(title, message) {
+async function finishPlayback(title: string, message: string) {
   destinationChoice.value = null
   playing.value = false
   showToast(title, message)
@@ -142,7 +146,7 @@ async function cancelDestination() {
   focus(document.querySelector('[data-library-play]'))
 }
 
-function onKeyDown(event) {
+function onKeyDown(event: KeyboardEvent) {
   if (destinationChoice.value) return
   const code = event.keyCode || event.which
   if (code === 461 || event.key === 'Escape') {
@@ -151,7 +155,7 @@ function onKeyDown(event) {
     else emit('navigate', 'radar')
     return
   }
-  const direction = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' }[code]
+  const direction = arrowDirections[code]
   if (!direction) return
   event.preventDefault()
   if (playing.value) return
@@ -180,8 +184,8 @@ function onKeyDown(event) {
     return
   }
   const grid = document.querySelector('.library-grid')
-  const index = cards.indexOf(current)
-  if (index === -1) return focus(tab)
+  const index = cards.findIndex((card) => card === current)
+  if (index === -1 || !grid) return focus(tab)
   const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length
   if (direction === 'up') focus(cards[index - columns] || tab)
   if (direction === 'down') focus(cards[index + columns])
@@ -198,7 +202,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', refreshWhenVisible)
   refreshTimer = window.setInterval(refreshWhenVisible, 60_000)
   clockTimer = window.setInterval(() => { clock.value = new Date() }, 30_000)
-  document.querySelector('[data-view-nav="library"]')?.focus({ preventScroll: true })
+  document.querySelector<HTMLElement>('[data-view-nav="library"]')?.focus({ preventScroll: true })
   loadLibrary()
 })
 

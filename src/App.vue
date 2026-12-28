@@ -1,12 +1,13 @@
-<script setup>
+<script setup lang="ts">
 import { ref } from 'vue'
+import type { ViewName } from './view-navigation.ts'
 import RadarView from './views/RadarView.vue'
 import RelayView from './views/RelayView.vue'
 import LibraryView from './views/LibraryView.vue'
 
-const activeView = ref('radar')
+const activeView = ref<ViewName>('radar')
 
-function navigate(view) {
+function navigate(view: ViewName) {
   if (!['radar', 'relay', 'library'].includes(view) || activeView.value === view) return
   activeView.value = view
   window.scrollTo(0, 0)

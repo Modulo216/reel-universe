@@ -11,8 +11,6 @@ BACKUP_DIR="$WORK_DIR/previous"
 source "$RELEASE_DIR/scripts/resolve-node.sh"
 # shellcheck source=scripts/service-pid.sh
 source "$RELEASE_DIR/scripts/service-pid.sh"
-service_port=$("$NODE_BINARY" "$RELEASE_DIR/scripts/runtime-config.js" port "$PROJECT_DIR")
-LOCAL_HEALTH_URL=$("$NODE_BINARY" "$RELEASE_DIR/scripts/runtime-config.js" health-url "$PROJECT_DIR")
 PHASE=preflight
 
 check_service_pid() {
@@ -82,7 +80,8 @@ if [[ "$project_device" != "$work_device" ]]; then
   printf 'The release and backup must be on the same filesystem as the app.\n' >&2
   exit 1
 fi
-if [[ ! -s "$RELEASE_DIR/dist/index.html" || ! -s "$RELEASE_DIR/server/index.js" ||
+if [[ ! -s "$RELEASE_DIR/dist/index.html" || ! -s "$RELEASE_DIR/server/index.ts" ||
+      ! -s "$RELEASE_DIR/scripts/runtime-config.ts" ||
       ! -x "$RELEASE_DIR/scripts/start.sh" || ! -x "$RELEASE_DIR/scripts/stop.sh" ]]; then
   printf 'The staged release is missing required build or startup files.\n' >&2
   exit 1
@@ -126,7 +125,11 @@ for (const name of Object.keys(dependencies || {})) {
   }
 }
 NODE
-for file in "$RELEASE_DIR"/server/*.js; do "$NODE_BINARY" --check "$file"; done
+for file in "$RELEASE_DIR"/server/*.ts "$RELEASE_DIR"/server/schemas/*.ts "$RELEASE_DIR"/scripts/*.ts; do
+  "$NODE_BINARY" --check "$file"
+done
+service_port=$("$NODE_BINARY" "$RELEASE_DIR/scripts/runtime-config.ts" port "$PROJECT_DIR")
+LOCAL_HEALTH_URL=$("$NODE_BINARY" "$RELEASE_DIR/scripts/runtime-config.ts" health-url "$PROJECT_DIR")
 
 # Keep immutable assets that an already-open page may still request.
 if [[ -d "$PROJECT_DIR/dist/assets" && -d "$RELEASE_DIR/dist/assets" ]]; then

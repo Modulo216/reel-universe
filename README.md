@@ -48,12 +48,13 @@ The standalone Reel Radar V1 MVP remains available at Git tag `v1.0.0`.
 
 - `src/views/` — Radar, Relay, and Library interfaces
 - `src/components/` — shared interface components
-- `server/av-fit.js` — title-based Reel Certified analysis and search ranking
-- `server/feed.js` — RSS validation, search URL construction, and parsing
-- `server/media-verification.js` — cached ffprobe analysis for Reel Verified badges
-- `server/radar-transmission.js` — private torrent download and Transmission handoff
-- `server/relay.js` — Transmission, Plex, and hard-link promotion integration
-- `server/index.js` — unified API, static server, and LAN access controls
+- `server/av-fit.ts` — title-based Reel Certified analysis and search ranking
+- `server/feed.ts` — RSS validation, search URL construction, and parsing
+- `server/media-verification.ts` — cached ffprobe analysis for Reel Verified badges
+- `server/radar-transmission.ts` — private torrent download and Transmission handoff
+- `server/relay.ts` — Transmission, Plex, and hard-link promotion integration
+- `server/http-server.ts` — unified API, static server, and LAN access controls
+- `shared/api.ts` — public API response types shared by the server and client
 - `scripts/` — server setup, start/stop, and deployment scripts
 - `certs/` contains the bundled LG webOS certificate.
 - `config/` contains the tracked `reel.env.example` template and ignored local settings and credentials.
@@ -61,7 +62,7 @@ The standalone Reel Radar V1 MVP remains available at Git tag `v1.0.0`.
 
 ## Server setup
 
-Put the Reel Universe source on your Linux host. Install Node.js 24 or later, ffmpeg, `curl`, and `findmnt` from `util-linux` for storage checks.
+Put the Reel Universe source on your Linux host. Install Node.js 24 or later, ffmpeg, `curl`, and `findmnt` from `util-linux` for storage checks. Node runs the TypeScript server and setup commands directly.
 
 - Mount the media drive at `/storage` and create `/storage/torrents/complete` and `/storage/movies` on that drive. If you mount it elsewhere, set `REEL_STORAGE_ROOT` before the first setup. Give the Reel Universe account write access to both folders and permission to hard-link files created by Transmission.
 - Start Transmission and set its completed downloads directory to the same path Reel Universe uses. Reel Universe defaults to `http://127.0.0.1:9091/transmission/rpc` and expects the local RPC endpoint to accept its requests without a username or password. Keep that endpoint on loopback. [Transmission RPC settings](https://github.com/transmission/transmission/blob/main/docs/Editing-Configuration-Files.md)
@@ -137,4 +138,6 @@ REEL_DEPLOY_HOST=media-user@media-host.local npm run deploy
 
 The server keeps serving the current release while the new build transfers into `run/deploy.*`. After validation, it stops Reel Universe, saves the previous release in that directory, and starts the new one. The server restores the previous release if activation or its local health check fails. Check `activation.log` in the deployment directory if the SSH connection drops during activation.
 
-The deployment updates `config/reel.env.example` and preserves the server's private configuration, `run/`, `node_modules/`, and packaged webOS apps. Install any changed runtime dependencies on the server before deploying. `REEL_DEPLOY_DIR` defaults to `/storage/apps/reel-universe`. Set `REEL_HEALTH_URL` if the deploy client needs a different URL for the health check.
+The deployment updates `config/reel.env.example` and preserves the server's private configuration, `run/`, `node_modules/`, and packaged webOS apps. Before upgrading from v4.1.0, ensure the server has Zod from the new release's lockfile. Activation checks dependency versions before stopping the service. The previous release restarts with the same `node_modules/`, so keep its runtime dependencies available through the cutover.
+
+`REEL_DEPLOY_DIR` defaults to `/storage/apps/reel-universe`. Set `REEL_HEALTH_URL` if the deploy client needs a different URL for the health check.

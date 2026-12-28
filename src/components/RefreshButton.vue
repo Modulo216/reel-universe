@@ -1,6 +1,6 @@
-<script setup>
-defineProps({ busy: Boolean })
-defineEmits(['refresh'])
+<script setup lang="ts">
+defineProps<{ busy?: boolean }>()
+defineEmits<{ refresh: [] }>()
 </script>
 
 <template>

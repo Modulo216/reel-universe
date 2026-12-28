@@ -1,26 +1,27 @@
-<script setup>
+<script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue'
-import { requestPlexPlayback } from '../plex-playback.js'
+import type { PlaybackChoice } from '../../shared/api.ts'
+import { requestPlexPlayback } from '../plex-playback.ts'
+import type { PlaybackDestination } from '../ui-types.ts'
 
-const props = defineProps({
-  choice: { type: Object, required: true },
-})
-const emit = defineEmits(['cancel', 'browser', 'tv'])
-const dialog = ref(null)
-const browser = ref(null)
+const props = defineProps<{ choice: PlaybackDestination }>()
+const emit = defineEmits<{ cancel: []; browser: []; tv: [label: string] }>()
+const dialog = ref<HTMLElement | null>(null)
+const browser = ref<HTMLAnchorElement | null>(null)
 const pendingTv = ref('')
 const error = ref('')
+const arrowSteps: Partial<Record<number, number>> = { 37: -1, 38: -1, 39: 1, 40: 1 }
 
 function cancel() {
   if (!pendingTv.value) emit('cancel')
 }
 
-function openBrowser(event) {
+function openBrowser(event: MouseEvent) {
   if (pendingTv.value) event.preventDefault()
   else emit('browser')
 }
 
-async function playOnTv(tv, button) {
+async function playOnTv(tv: PlaybackChoice, button: EventTarget | null) {
   if (pendingTv.value) return
   error.value = ''
   pendingTv.value = tv.id
@@ -29,14 +30,14 @@ async function playOnTv(tv, button) {
     await requestPlexPlayback(props.choice.id, props.choice.csrfToken, tv.id)
     emit('tv', tv.label)
   } catch (playbackError) {
-    error.value = playbackError.message
+    error.value = playbackError instanceof Error ? playbackError.message : String(playbackError)
     pendingTv.value = ''
     await nextTick()
-    button?.focus({ preventScroll: true })
+    if (button instanceof HTMLElement) button.focus({ preventScroll: true })
   }
 }
 
-function onKeydown(event) {
+function onKeydown(event: KeyboardEvent) {
   const code = event.keyCode || event.which
   if (code === 461 || event.key === 'Escape') {
     event.preventDefault()
@@ -45,13 +46,13 @@ function onKeydown(event) {
     return
   }
 
-  const step = event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : ({ 37: -1, 38: -1, 39: 1, 40: 1 })[code]
+  const step = event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : arrowSteps[code]
   if (!step) return
   event.preventDefault()
   event.stopPropagation()
-  if (pendingTv.value) return
-  const actions = [...dialog.value.querySelectorAll('[data-playback-destination]')]
-  const current = actions.indexOf(document.activeElement)
+  if (pendingTv.value || !dialog.value) return
+  const actions = [...dialog.value.querySelectorAll<HTMLElement>('[data-playback-destination]')]
+  const current = actions.findIndex((action) => action === document.activeElement)
   const start = current === -1 ? (step > 0 ? -1 : 0) : current
   actions[(start + step + actions.length) % actions.length]?.focus()
 }

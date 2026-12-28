@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { createRadarPosterLookup, radarPosterIdentity } from '../server/radar-posters.js'
+import { createRadarPosterLookup, radarPosterIdentity } from '../server/radar-posters.ts'
 
 const movie = (title) => radarPosterIdentity({ title, category: 'Movie/HD/Bluray' })
 const posterResponse = () => new Response(Uint8Array.of(0xff, 0xd8, 0xff, 0xd9), { headers: { 'Content-Type': 'image/jpeg' } })
@@ -71,6 +71,27 @@ test('looks up the series by its first-air year when an episode is requested', a
   assert.equal((await lookup(show))?.contentType, 'image/jpeg')
   assert.deepEqual(requests.map((url) => url.pathname), ['/3/search/tv', '/t/p/w342/show.jpg'])
   assert.equal(requests[0].searchParams.get('first_air_date_year'), '2023')
+})
+
+test('retries an invalid search response and skips malformed rows beside a valid match', async () => {
+  const requests = []
+  const lookup = createRadarPosterLookup({
+    readToken: async () => 'fixture-token',
+    fetchImpl: async (url) => {
+      requests.push(url.pathname)
+      if (url.hostname === 'image.tmdb.org') return posterResponse()
+      if (requests.length === 1) return Response.json({ results: null })
+      return Response.json({ page: 1, results: [
+        null,
+        { id: 2, name: 'Toy Story', release_date: { year: 1995 }, poster_path: '/invalid.jpg' },
+        { id: 1, title: 'Toy Story', release_date: '1995-11-22', poster_path: '/first.jpg', overview: 'Extra field' },
+      ] })
+    },
+  })
+  const identity = movie('Toy Story 1995 1080p BluRay')
+  assert.equal(await lookup(identity), null)
+  assert.equal((await lookup(identity))?.contentType, 'image/jpeg')
+  assert.deepEqual(requests, ['/3/search/movie', '/3/search/movie', '/t/p/w342/first.jpg'])
 })
 
 test('prefers a dominant title-and-year match and still skips close matches', async () => {

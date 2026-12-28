@@ -73,10 +73,9 @@ Run this command from the Reel Universe directory on the server while the native
 
 ```bash
 node --input-type=module <<'JS'
-import { plexRequest } from './server/plex-playback.js'
+import { parsePlexClients, plexRequest } from './server/plex-playback.ts'
 
-const { MediaContainer } = await plexRequest('/clients')
-for (const client of [MediaContainer?.Server ?? []].flat()) {
+for (const client of parsePlexClients(await plexRequest('/clients'))) {
   console.log(client.name || client.host, client.machineIdentifier)
 }
 JS

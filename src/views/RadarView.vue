@@ -1,5 +1,6 @@
-<script setup>
+<script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import type { ApiError, RadarFeedResponse, RadarHandoffResponse, RadarLibraryMatchesResponse, RadarRelease } from '../../shared/api.ts'
 import tmdbLogo from '../../assets/tmdb-logo.svg'
 import MediaPoster from '../components/LibraryPoster.vue'
 import PlaybackDestinationPicker from '../components/PlaybackDestinationPicker.vue'
@@ -7,20 +8,25 @@ import ReelToast from '../components/ReelToast.vue'
 import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
 import RefreshButton from '../components/RefreshButton.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
-import { requestPlexPlayback } from '../plex-playback.js'
-import { moveViewTab } from '../view-navigation.js'
+import { requestPlexPlayback } from '../plex-playback.ts'
+import type { PlaybackDestination, Toast, ToastTone } from '../ui-types.ts'
+import { arrowDirections, moveViewTab } from '../view-navigation.ts'
+import type { Direction, ViewName } from '../view-navigation.ts'
 
-const emit = defineEmits(['navigate'])
+type LibraryMatch = RadarLibraryMatchesResponse['playbackMatches'][number]
+type WarningMatch = Omit<LibraryMatch, 'id'> & { id?: string }
+
+const emit = defineEmits<{ navigate: [view: ViewName] }>()
 
 const AUTO_REFRESH_MS = 5 * 60 * 1000
 
-const items = ref([])
+const items = ref<RadarRelease[]>([])
 const posterArtEnabled = ref(false)
 const searchInput = ref('')
 const activeQuery = ref('')
-const selectedItem = ref(null)
-const libraryMatches = ref([])
-const searchWarning = ref(null)
+const selectedItem = ref<RadarRelease | null>(null)
+const libraryMatches = ref<string[]>([])
+const searchWarning = ref<RadarLibraryMatchesResponse | null>(null)
 const searchCheckFailed = ref(false)
 const loading = ref(true)
 const refreshing = ref(false)
@@ -31,31 +37,32 @@ const clock = ref(new Date())
 const csrfToken = ref('')
 const addingToTransmission = ref(false)
 const playingMatchId = ref('')
-const destinationChoice = ref(null)
-const toast = ref(null)
+const destinationChoice = ref<PlaybackDestination | null>(null)
+const toast = ref<Toast | null>(null)
 
-let destinationTrigger
-let requestController
-let refreshTimer
-let clockTimer
-let toastTimer
+let destinationTrigger: HTMLElement | null = null
+let requestController: AbortController | undefined
+let refreshTimer: number | undefined
+let clockTimer: number | undefined
+let toastTimer: number | undefined
 
 const isRecommended = computed(() => !activeQuery.value)
 const heading = computed(() => (isRecommended.value ? 'Recommended for you' : `Results for “${activeQuery.value}”`))
 const resultLabel = computed(() => `${items.value.length} ${items.value.length === 1 ? 'release' : 'releases'}`)
-const warningMatches = computed(() => {
+const warningMatches = computed<WarningMatch[]>(() => {
   const warning = searchWarning.value
-  return warning ? (warning.playbackMatches || warning.matches.map((filename) => ({ filename }))) : libraryMatches.value
+  if (!warning) return []
+  return warning.playbackMatches || warning.matches.map((filename) => ({ filename }))
 })
 
-function formatClock(date) {
+function formatClock(date: Date) {
   return new Intl.DateTimeFormat(undefined, {
     hour: 'numeric',
     minute: '2-digit',
   }).format(date)
 }
 
-function relativeTime(value) {
+function relativeTime(value: string) {
   if (!value) return 'Not updated yet'
   const date = new Date(value)
   const seconds = Math.max(0, Math.round((Date.now() - date.getTime()) / 1000))
@@ -91,7 +98,7 @@ async function loadFeed({ query = activeQuery.value, silent = false } = {}) {
       headers: { Accept: 'application/json' },
       signal,
     })
-    const payload = await response.json().catch(() => ({}))
+    const payload: Partial<RadarFeedResponse & ApiError> = await response.json().catch(() => ({}))
     if (signal.aborted) return
     if (!response.ok) throw new Error(payload.error || 'Reel Radar could not load the feed.')
 
@@ -103,7 +110,7 @@ async function loadFeed({ query = activeQuery.value, silent = false } = {}) {
     csrfToken.value = payload.csrfToken || ''
   } catch (loadError) {
     if (!signal.aborted) {
-      error.value = loadError.message || 'Reel Radar could not load the feed.'
+      error.value = (loadError instanceof Error && loadError.message) || 'Reel Radar could not load the feed.'
     }
   } finally {
     if (!signal.aborted) {
@@ -114,7 +121,7 @@ async function loadFeed({ query = activeQuery.value, silent = false } = {}) {
   }
 }
 
-async function checkMovieLibrary(query, signal) {
+async function checkMovieLibrary(query: string, signal: AbortSignal): Promise<RadarLibraryMatchesResponse | null> {
   try {
     const params = new URLSearchParams({ q: query })
     const response = await fetch(`/api/radar/library-matches?${params}`, { signal })
@@ -136,7 +143,8 @@ async function submitSearch() {
   searchWarning.value = null
   searchCheckFailed.value = false
   const feed = loadFeed({ query })
-  const { signal } = requestController
+  const signal = requestController?.signal
+  if (!signal) return
   const [, library] = await Promise.all([feed, checkMovieLibrary(query, signal)])
   if (signal.aborted) return
 
@@ -180,8 +188,8 @@ function retry() {
   loadFeed({ query: activeQuery.value })
 }
 
-function showToast(message, tone = 'success', duration = 7000, title) {
-  const titles = {
+function showToast(message: string, tone: ToastTone = 'success', duration = 7000, title?: string) {
+  const titles: Partial<Record<ToastTone, string>> = {
     pending: 'Sending to Transmission',
     success: 'Download started',
     duplicate: 'Already in Transmission',
@@ -194,16 +202,16 @@ function showToast(message, tone = 'success', duration = 7000, title) {
   }
 }
 
-function openDetails(item) {
+function openDetails(item: RadarRelease) {
   libraryMatches.value = []
   selectedItem.value = item
-  nextTick(() => document.querySelector('.detail-close')?.focus())
+  nextTick(() => document.querySelector<HTMLElement>('.detail-close')?.focus())
 }
 
 function closeDetails() {
   libraryMatches.value = []
   selectedItem.value = null
-  nextTick(() => document.querySelector(`[data-item-id="${CSS.escape(selectedItemId.value || '')}"]`)?.focus())
+  nextTick(() => document.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(selectedItemId.value || '')}"]`)?.focus())
 }
 
 async function closeModal() {
@@ -221,26 +229,27 @@ async function closeModal() {
   }
 }
 
-async function playSearchMatch(match, button) {
+async function playSearchMatch({ id, filename }: WarningMatch, target: EventTarget | null) {
   const warning = searchWarning.value
-  if (!warning || playingMatchId.value) return
-  playingMatchId.value = match.id
+  if (!id || !warning || playingMatchId.value) return
+  const button = target instanceof HTMLElement ? target : null
+  playingMatchId.value = id
   window.clearTimeout(toastTimer)
   toast.value = null
 
   try {
-    const result = await requestPlexPlayback(match.id, warning.csrfToken)
+    const result = await requestPlexPlayback(id, warning.csrfToken)
     if (result.status === 'choose-destination') {
       if (searchWarning.value === warning) {
         destinationTrigger = button
-        destinationChoice.value = { ...result, id: match.id, title: match.filename, csrfToken: warning.csrfToken }
+        destinationChoice.value = { ...result, id, title: filename, csrfToken: warning.csrfToken }
       }
       return
     }
     if (searchWarning.value === warning) await closeModal()
-    showToast(match.filename, 'success', 7000, 'Sent to Plex')
+    showToast(filename, 'success', 7000, 'Sent to Plex')
   } catch (playbackError) {
-    showToast(playbackError.message, 'error', 7000, 'Playback failed')
+    showToast(playbackError instanceof Error ? playbackError.message : String(playbackError), 'error', 7000, 'Playback failed')
   } finally {
     playingMatchId.value = ''
     if (searchWarning.value === warning && !destinationChoice.value) {
@@ -257,7 +266,7 @@ async function cancelDestination() {
   destinationTrigger = null
 }
 
-async function finishDestination(title, message) {
+async function finishDestination(title: string, message: string) {
   destinationChoice.value = null
   destinationTrigger = null
   await closeModal()
@@ -266,7 +275,7 @@ async function finishDestination(title, message) {
 
 const selectedItemId = ref('')
 
-function rememberAndOpen(item) {
+function rememberAndOpen(item: RadarRelease) {
   selectedItemId.value = item.id
   openDetails(item)
 }
@@ -289,12 +298,12 @@ async function addToTransmission(allowLibraryDuplicate = false) {
       },
       body: JSON.stringify({ itemId: item.id, allowLibraryDuplicate }),
     })
-    const payload = await response.json().catch(() => ({}))
+    const payload: Partial<RadarHandoffResponse> & Partial<ApiError> = await response.json().catch(() => ({}))
     if (!response.ok) throw new Error(payload.error || 'Transmission could not add this release.')
 
     if (payload.status === 'library-match') {
       if (selectedItem.value === item) {
-        libraryMatches.value = payload.matches
+        libraryMatches.value = payload.matches || []
         await nextTick()
         visibleElement('[data-library-cancel]')?.focus()
       }
@@ -308,7 +317,7 @@ async function addToTransmission(allowLibraryDuplicate = false) {
       showToast('The release was added and started downloading.', 'success')
     }
   } catch (handoffError) {
-    showToast(handoffError.message || 'Transmission could not add this release.', 'error')
+    showToast((handoffError instanceof Error && handoffError.message) || 'Transmission could not add this release.', 'error')
     if (selectedItem.value === item) nextTick(() => visibleElement('.transmission-button')?.focus())
   } finally {
     addingToTransmission.value = false
@@ -330,14 +339,14 @@ function onVisibilityChange() {
   scheduleRecommendedRefresh()
 }
 
-function focusElement(element) {
+function focusElement(element: HTMLElement | null | undefined) {
   if (!element) return
   element.focus({ preventScroll: true })
   element.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' })
 }
 
-function visibleElement(selector) {
-  const element = document.querySelector(selector)
+function visibleElement(selector: string) {
+  const element = document.querySelector<HTMLElement>(selector)
   if (!element) return null
   const rect = element.getBoundingClientRect()
   return rect.width > 0 && rect.height > 0 ? element : null
@@ -349,17 +358,17 @@ function cardColumns() {
   return Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').length)
 }
 
-function moveSearchWarningFocus(step) {
-  const actions = [...document.querySelectorAll('[data-search-warning-action]:not(:disabled)')]
+function moveSearchWarningFocus(step: number) {
+  const actions = [...document.querySelectorAll<HTMLElement>('[data-search-warning-action]:not(:disabled)')]
   if (!actions.length) return
-  const current = actions.indexOf(document.activeElement)
+  const current = actions.findIndex((action) => action === document.activeElement)
   const next = current === -1
     ? (step > 0 ? 0 : actions.length - 1)
     : (current + step + actions.length) % actions.length
   focusElement(actions[next])
 }
 
-function moveFocus(direction) {
+function moveFocus(direction: Direction) {
   if (searchWarning.value) {
     if (direction === 'up' || direction === 'down') moveSearchWarningFocus(direction === 'down' ? 1 : -1)
     return
@@ -390,7 +399,7 @@ function moveFocus(direction) {
   const radarNav = visibleElement('[data-view-nav="radar"]')
   const refreshButton = visibleElement('[data-refresh-button]')
   const stateAction = visibleElement('[data-nav="state-action"]')
-  const cards = [...document.querySelectorAll('.release-card:not(.skeleton-card)')]
+  const cards = [...document.querySelectorAll<HTMLElement>('.release-card:not(.skeleton-card)')]
 
   if (!current || current === document.body) {
     focusElement(searchButtonElement || radarNav || stateAction || cards[0])
@@ -429,7 +438,7 @@ function moveFocus(direction) {
     return
   }
 
-  const cardIndex = cards.indexOf(current)
+  const cardIndex = cards.findIndex((card) => card === current)
   if (cardIndex === -1) {
     focusElement(searchButtonElement || radarNav || stateAction || cards[0])
     return
@@ -446,7 +455,7 @@ function moveFocus(direction) {
   else focusElement(cards[nextIndex])
 }
 
-function onKeyDown(event) {
+function onKeyDown(event: KeyboardEvent) {
   if (destinationChoice.value) return
   const code = event.keyCode || event.which
 
@@ -472,15 +481,10 @@ function onKeyDown(event) {
     return
   }
 
-  const directions = {
-    37: 'left',
-    38: 'up',
-    39: 'right',
-    40: 'down',
-  }
-  if (directions[code]) {
+  const direction = arrowDirections[code]
+  if (direction) {
     event.preventDefault()
-    moveFocus(directions[code])
+    moveFocus(direction)
   }
 }
 
@@ -678,8 +682,8 @@ onBeforeUnmount(() => {
         aria-modal="true"
         aria-labelledby="detail-title"
       >
-        <ReelVerifiedSeal v-if="selectedItem?.avFit && !warningMatches.length" class="certified-watermark" certified />
-        <div v-if="warningMatches.length" class="detail-content library-warning" :class="{ 'search-warning': searchWarning }">
+        <ReelVerifiedSeal v-if="selectedItem?.avFit && !libraryMatches.length && !warningMatches.length" class="certified-watermark" certified />
+        <div v-if="libraryMatches.length || warningMatches.length" class="detail-content library-warning" :class="{ 'search-warning': searchWarning }">
           <h2 id="detail-title">Possible duplicate</h2>
           <p v-if="searchWarning">Files in your movie library match “{{ activeQuery }}”.</p>
           <p v-else>These titles in your movie library look similar to this release.</p>
@@ -702,7 +706,7 @@ onBeforeUnmount(() => {
             </li>
           </ul>
           <ul v-else>
-            <li v-for="match in warningMatches" :key="match">{{ match }}</li>
+            <li v-for="filename in libraryMatches" :key="filename">{{ filename }}</li>
           </ul>
           <div v-if="searchWarning" class="library-warning-actions">
             <button class="transmission-button reel-control" data-search-warning-close data-search-warning-action type="button" @click="closeModal">Continue to results</button>
@@ -712,7 +716,7 @@ onBeforeUnmount(() => {
             <button class="transmission-button reel-control" data-library-confirm type="button" :disabled="addingToTransmission" @click="addToTransmission(true)">Add anyway</button>
           </div>
         </div>
-        <div v-else class="detail-content">
+        <div v-else-if="selectedItem" class="detail-content">
           <div class="detail-topline">
             <div class="detail-tags">
               <span class="category-pill">{{ selectedItem.category }}</span>

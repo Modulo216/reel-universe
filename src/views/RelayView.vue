@@ -1,36 +1,49 @@
-<script setup>
+<script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import type {
+  ApiError,
+  RelayDownload,
+  RelayDownloadsResponse,
+  RelayFile,
+  RelayPromotionResponse,
+  RelayRemovalResponse,
+  RelayStatusResponse,
+  RelayTorrent,
+  RelayTorrentsResponse,
+} from '../../shared/api.ts'
 import ReelToast from '../components/ReelToast.vue'
 import RefreshButton from '../components/RefreshButton.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
-import { needsFastDownloadRefresh, normalizedDownloadPercent } from '../relay-downloads.js'
-import { moveViewTab } from '../view-navigation.js'
+import { needsFastDownloadRefresh, normalizedDownloadPercent } from '../relay-downloads.ts'
+import type { Toast } from '../ui-types.ts'
+import { arrowDirections, moveViewTab } from '../view-navigation.ts'
+import type { Direction, ViewName } from '../view-navigation.ts'
 
-const emit = defineEmits(['navigate'])
+const emit = defineEmits<{ navigate: [view: ViewName] }>()
 
-const status = ref(null)
-const torrents = ref([])
-const downloads = ref([])
+const status = ref<RelayStatusResponse | null>(null)
+const torrents = ref<RelayTorrent[]>([])
+const downloads = ref<RelayDownload[]>([])
 const loadingCompleted = ref(true)
 const refreshingDownloads = ref(false)
 const promoting = ref(false)
 const removing = ref(false)
 const completedError = ref('')
 const downloadError = ref('')
-const confirmTorrent = ref(null)
-const removeConfirmTorrent = ref(null)
-const toast = ref(null)
+const confirmTorrent = ref<RelayTorrent | null>(null)
+const removeConfirmTorrent = ref<RelayTorrent | null>(null)
+const toast = ref<Toast | null>(null)
 const nowMs = ref(Date.now())
 const torrentSnapshotAtMs = ref(Date.now())
 const downloadSnapshotAtMs = ref(Date.now())
-const selections = reactive({})
+const selections = reactive<Partial<Record<number, Set<number>>>>({})
 const refreshController = new AbortController()
 const { signal } = refreshController
-let completedRefreshTimer
-let downloadRefreshTimer
-let clockTimer
-let toastTimer
-let completedRequest
+let completedRefreshTimer: number | undefined
+let downloadRefreshTimer: number | undefined
+let clockTimer: number | undefined
+let toastTimer: number | undefined
+let completedRequest: Promise<void> | null = null
 
 const FAST_REFRESH_MS = 10_000
 const IDLE_REFRESH_MS = 60_000
@@ -61,57 +74,59 @@ const summary = computed(() => ({
   plexIndexedFiles: torrents.value.reduce((count, torrent) => count + torrent.plexIndexedCount, 0),
 }))
 
-function showToast(message, tone = 'success') {
-  const titles = {
-    success: 'Relay complete',
-    warning: 'Needs attention',
-    error: 'Relay action failed',
-  }
-  toast.value = { message, tone, title: titles[tone] || 'Reel Relay' }
-  clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => { toast.value = null }, 5000)
+const toastTitles = {
+  success: 'Relay complete',
+  warning: 'Needs attention',
+  error: 'Relay action failed',
 }
 
-async function fetchJson(url, options) {
+function showToast(message: string, tone: keyof typeof toastTitles = 'success') {
+  toast.value = { message, tone, title: toastTitles[tone] }
+  window.clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => { toast.value = null }, 5000)
+}
+
+async function fetchJson<T>(url: string, options: RequestInit): Promise<T> {
   const response = await fetch(url, options)
-  const payload = await response.json().catch(() => ({}))
-  if (!response.ok && response.status !== 207) throw new Error(payload.error || `Request failed (${response.status})`)
-  return payload
+  const payload: unknown = await response.json().catch(() => ({}))
+  if (!response.ok && response.status !== 207) {
+    const { error } = (payload ?? {}) as Partial<ApiError>
+    throw new Error(error || `Request failed (${response.status})`)
+  }
+  return payload as T
 }
 
 function syncSelections() {
   for (const torrent of torrents.value) {
+    if (torrent.id === undefined) continue
     const readyIndexes = new Set(torrent.files.filter((file) => file.state === 'ready').map((file) => file.index))
-    if (!selections[torrent.id]) {
-      selections[torrent.id] = readyIndexes
-      continue
-    }
-    selections[torrent.id] = new Set([...selections[torrent.id]].filter((index) => readyIndexes.has(index)))
+    const current = selections[torrent.id]
+    selections[torrent.id] = current ? new Set([...current].filter((index) => readyIndexes.has(index))) : readyIndexes
   }
 }
 
 function loadCompleted() {
   if (completedRequest || signal.aborted) return completedRequest
-  clearTimeout(completedRefreshTimer)
+  window.clearTimeout(completedRefreshTimer)
   completedRequest = (async () => {
     try {
-      status.value = await fetchJson('/api/relay/status', { signal })
+      status.value = await fetchJson<RelayStatusResponse>('/api/relay/status', { signal })
       if (!status.value.storage.mounted) throw new Error('Mount the configured storage drive and refresh.')
       if (!status.value.transmission.online) throw new Error('Start Transmission and refresh.')
-      const data = await fetchJson('/api/relay/torrents', { signal })
+      const data = await fetchJson<RelayTorrentsResponse>('/api/relay/torrents', { signal })
       torrents.value = data.torrents || []
       torrentSnapshotAtMs.value = Date.parse(data.refreshedAt) || Date.now()
       nowMs.value = Date.now()
       syncSelections()
       completedError.value = ''
     } catch (requestError) {
-      if (!signal.aborted) completedError.value = requestError.message
+      if (!signal.aborted) completedError.value = requestError instanceof Error ? requestError.message : String(requestError)
     } finally {
       loadingCompleted.value = false
     }
   })().finally(() => {
     completedRequest = null
-    if (!signal.aborted) completedRefreshTimer = setTimeout(loadCompleted, IDLE_REFRESH_MS)
+    if (!signal.aborted) completedRefreshTimer = window.setTimeout(loadCompleted, IDLE_REFRESH_MS)
   })
   return completedRequest
 }
@@ -124,10 +139,10 @@ async function refreshCompletedAfterCurrent() {
 
 async function loadDownloads() {
   if (refreshingDownloads.value || signal.aborted) return
-  clearTimeout(downloadRefreshTimer)
+  window.clearTimeout(downloadRefreshTimer)
   refreshingDownloads.value = true
   try {
-    const data = await fetchJson('/api/relay/downloads', { signal })
+    const data = await fetchJson<RelayDownloadsResponse>('/api/relay/downloads', { signal })
     const nextDownloads = data.downloads
     const nextIds = new Set(nextDownloads.map(({ id }) => id))
     const downloadLeftQueue = downloads.value.some(({ id }) => !nextIds.has(id))
@@ -137,12 +152,12 @@ async function loadDownloads() {
     downloadError.value = ''
     if (downloadLeftQueue) void refreshCompletedAfterCurrent()
   } catch (requestError) {
-    if (!signal.aborted) downloadError.value = requestError.message
+    if (!signal.aborted) downloadError.value = requestError instanceof Error ? requestError.message : String(requestError)
   } finally {
     refreshingDownloads.value = false
     if (!signal.aborted) {
       const delay = fastDownloadRefresh.value ? FAST_REFRESH_MS : IDLE_REFRESH_MS
-      downloadRefreshTimer = setTimeout(loadDownloads, delay)
+      downloadRefreshTimer = window.setTimeout(loadDownloads, delay)
     }
   }
 }
@@ -152,38 +167,44 @@ function refreshRelay() {
   void loadCompleted()
 }
 
-function toggleSelection(torrentId, fileIndex) {
+function toggleSelection(torrentId: number | undefined, fileIndex: number) {
+  if (torrentId === undefined) return
   const current = new Set(selections[torrentId] || [])
   if (current.has(fileIndex)) current.delete(fileIndex)
   else current.add(fileIndex)
   selections[torrentId] = current
 }
 
-function selectedIndexes(torrentId) {
-  return [...(selections[torrentId] || [])]
+function isFileSelected(torrentId: number | undefined, fileIndex: number) {
+  return torrentId !== undefined && (selections[torrentId]?.has(fileIndex) ?? false)
 }
 
-function openConfirmation(torrent) {
+function selectedIndexes(torrentId: number | undefined) {
+  return torrentId === undefined ? [] : [...(selections[torrentId] || [])]
+}
+
+function openConfirmation(torrent: RelayTorrent) {
   if (!selectedIndexes(torrent.id).length) return
   confirmTorrent.value = torrent
-  nextTick(() => focusElement(document.querySelector('[data-modal-action="cancel"]')))
+  nextTick(() => focusElement(document.querySelector<HTMLElement>('[data-modal-action="cancel"]')))
 }
 
 function closeConfirmation() {
   confirmTorrent.value = null
-  nextTick(() => focusElement(document.querySelector('[data-relay-action]:not(:disabled)')))
+  nextTick(() => focusElement(document.querySelector<HTMLElement>('[data-relay-action]:not(:disabled)')))
 }
 
 async function promoteTorrent() {
   const torrent = confirmTorrent.value
-  if (!torrent) return
+  const csrfToken = status.value?.csrfToken
+  if (torrent?.id === undefined || !csrfToken) return
   promoting.value = true
   try {
-    const result = await fetchJson('/api/relay/promote', {
+    const result = await fetchJson<RelayPromotionResponse>('/api/relay/promote', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-CSRF-Token': status.value.csrfToken,
+        'X-CSRF-Token': csrfToken,
       },
       body: JSON.stringify({ torrentId: torrent.id, fileIndexes: selectedIndexes(torrent.id) }),
     })
@@ -192,24 +213,25 @@ async function promoteTorrent() {
     else showToast(result.promoted === 1 ? 'Movie linked to the movies folder.' : `${result.promoted} movies linked to the movies folder.`)
     await refreshCompletedAfterCurrent()
   } catch (requestError) {
-    showToast(requestError.message, 'error')
+    showToast(requestError instanceof Error ? requestError.message : String(requestError), 'error')
   } finally {
     promoting.value = false
   }
 }
 
-function openRemoveConfirmation(torrent) {
+function openRemoveConfirmation(torrent: RelayTorrent) {
+  if (!torrent.hashString) return
   removeConfirmTorrent.value = torrent
-  nextTick(() => focusElement(document.querySelector('[data-remove-modal-action="cancel"]')))
+  nextTick(() => focusElement(document.querySelector<HTMLElement>('[data-remove-modal-action="cancel"]')))
 }
 
 function closeRemoveConfirmation() {
   const hash = removeConfirmTorrent.value?.hashString
   removeConfirmTorrent.value = null
-  nextTick(() => focusElement(document.querySelector(`[data-remove-torrent="${hash}"]`)))
+  if (hash) nextTick(() => focusElement(document.querySelector<HTMLElement>(`[data-remove-torrent="${CSS.escape(hash)}"]`)))
 }
 
-function removalWarning(torrent) {
+function removalWarning(torrent: RelayTorrent | null) {
   if (!torrent || torrent.promotionState === 'promoted') return ''
   if (torrent.promotedCount > 0) {
     return `Only ${torrent.promotedCount} of ${torrent.files.length} eligible video files have been promoted. Any unpromoted download data will be permanently lost.`
@@ -219,22 +241,23 @@ function removalWarning(torrent) {
 
 async function removeTorrentData() {
   const torrent = removeConfirmTorrent.value
-  if (!torrent || removing.value) return
+  const csrfToken = status.value?.csrfToken
+  if (!torrent?.hashString || removing.value || !csrfToken) return
   removing.value = true
 
   try {
-    await fetchJson('/api/relay/remove', {
+    await fetchJson<RelayRemovalResponse>('/api/relay/remove', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-CSRF-Token': status.value.csrfToken,
+        'X-CSRF-Token': csrfToken,
       },
       body: JSON.stringify({ hashString: torrent.hashString }),
     })
     const preservedMovies = torrent.promotedCount > 0
     removeConfirmTorrent.value = null
     const currentTorrent = torrents.value.find(({ hashString }) => hashString === torrent.hashString)
-    if (currentTorrent) delete selections[currentTorrent.id]
+    if (currentTorrent?.id !== undefined) delete selections[currentTorrent.id]
     await refreshCompletedAfterCurrent()
     showToast(
       preservedMovies
@@ -242,7 +265,7 @@ async function removeTorrentData() {
         : 'Torrent and download data removed.',
     )
   } catch (requestError) {
-    showToast(requestError.message, 'error')
+    showToast(requestError instanceof Error ? requestError.message : String(requestError), 'error')
   } finally {
     removing.value = false
   }
@@ -255,25 +278,25 @@ function formatBytes(bytes = 0) {
   return `${(bytes / (1024 ** unit)).toFixed(unit > 2 ? 2 : 0)} ${units[unit]}`
 }
 
-function formatDate(timestamp) {
+function formatDate(timestamp?: number) {
   if (!timestamp) return 'Recently completed'
   return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(timestamp * 1000))
 }
 
-function formatClock(date) {
+function formatClock(date: Date) {
   return new Intl.DateTimeFormat(undefined, {
     hour: 'numeric',
     minute: '2-digit',
   }).format(date)
 }
 
-function liveSeedingSeconds(torrent) {
+function liveSeedingSeconds(torrent: RelayTorrent) {
   const reported = Math.max(0, Number(torrent.secondsSeeding) || 0)
   if (torrent.status !== 6) return reported
   return reported + Math.max(0, Math.floor((nowMs.value - torrentSnapshotAtMs.value) / 1000))
 }
 
-function formatDuration(totalSeconds) {
+function formatDuration(totalSeconds: number) {
   const seconds = Math.max(0, Math.floor(totalSeconds))
   if (seconds < 60) return `${seconds}s`
   const minutes = Math.floor(seconds / 60)
@@ -284,29 +307,29 @@ function formatDuration(totalSeconds) {
   return `${days}d ${hours % 24}h`
 }
 
-function formatRatio(ratio) {
+function formatRatio(ratio?: number) {
   const value = Number(ratio)
   return Number.isFinite(value) && value >= 0 ? value.toFixed(2) : '—'
 }
 
-function downloadProgress(download) {
+function downloadProgress(download: RelayDownload) {
   return normalizedDownloadPercent(download.percentDone)
 }
 
-function formatProgress(download) {
+function formatProgress(download: RelayDownload) {
   const value = Math.round(downloadProgress(download) * 10) / 10
   return Number.isInteger(value) ? `${value}%` : `${value.toFixed(1)}%`
 }
 
-function liveDownloadEta(download) {
-  if (!Number.isFinite(download.etaSeconds)) return null
+function liveDownloadEta(download: RelayDownload) {
+  if (download.etaSeconds === null || !Number.isFinite(download.etaSeconds)) return null
   const elapsed = download.status === 4
     ? Math.max(0, Math.floor((nowMs.value - downloadSnapshotAtMs.value) / 1000))
     : 0
   return Math.max(0, download.etaSeconds - elapsed)
 }
 
-function downloadStatusLabel(download) {
+function downloadStatusLabel(download: RelayDownload) {
   if (download.errorCode || download.error) return 'Needs attention'
   if (download.status === 0) return 'Paused'
   if (download.status === 1) return 'Verify queued'
@@ -317,7 +340,7 @@ function downloadStatusLabel(download) {
   return 'Preparing'
 }
 
-function downloadTone(download) {
+function downloadTone(download: RelayDownload) {
   if (download.errorCode || download.error) return 'download-error'
   if (download.status === 0) return 'download-paused'
   if ([1, 2].includes(download.status)) return 'download-checking'
@@ -325,7 +348,7 @@ function downloadTone(download) {
   return 'download-active'
 }
 
-function downloadEtaLabel(download) {
+function downloadEtaLabel(download: RelayDownload) {
   if (download.errorCode || download.error) return download.error || 'Transmission needs attention'
   if (download.status === 0) return 'Paused'
   if (download.status === 3) return 'Waiting in queue'
@@ -335,11 +358,11 @@ function downloadEtaLabel(download) {
   return eta === null ? 'Calculating ETA' : `${formatDuration(eta)} left`
 }
 
-function formatDownloadRate(rate) {
+function formatDownloadRate(rate: number) {
   return `${formatBytes(rate)}/s`
 }
 
-function relayStatusLabel(torrent) {
+function relayStatusLabel(torrent: RelayTorrent) {
   if (torrent.promotionState === 'promoted') {
     return torrent.plexSyncState === 'indexed'
       ? 'Promoted & Plex Synced'
@@ -351,14 +374,14 @@ function relayStatusLabel(torrent) {
   return 'Not Promoted'
 }
 
-function relayStatusTone(torrent) {
+function relayStatusTone(torrent: RelayTorrent) {
   if (torrent.promotionState === 'promoted') return torrent.plexSyncState === 'indexed' ? 'synced' : 'waiting'
   if (torrent.promotionState === 'partial') return 'partial'
   if (torrent.promotionState === 'blocked' || torrent.conflictCount || torrent.promotionState === 'empty') return 'attention'
   return 'ready'
 }
 
-function fileStateLabel(file) {
+function fileStateLabel(file: RelayFile) {
   if (file.state === 'promoted') {
     if (file.plexState === 'indexed') return 'In Plex'
     if (file.plexState === 'pending') return 'Waiting for Plex'
@@ -372,15 +395,15 @@ function fileStateLabel(file) {
   }[file.state] || file.state
 }
 
-function focusElement(element) {
+function focusElement(element: HTMLElement | null | undefined) {
   if (!element) return
   element.focus({ preventScroll: true })
   element.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' })
 }
 
-function visibleElements(selector) {
-  return [...document.querySelectorAll(selector)].filter((element) => {
-    if (element.disabled) return false
+function visibleElements(selector: string) {
+  return [...document.querySelectorAll<HTMLElement>(selector)].filter((element) => {
+    if (element.matches(':disabled')) return false
     const rect = element.getBoundingClientRect()
     return rect.width > 0 && rect.height > 0
   })
@@ -389,14 +412,14 @@ function visibleElements(selector) {
 function focusRelayLanding() {
   nextTick(() => {
     window.scrollTo(0, 0)
-    document.querySelector('[data-view-nav="relay"]')?.focus({ preventScroll: true })
+    document.querySelector<HTMLElement>('[data-view-nav="relay"]')?.focus({ preventScroll: true })
   })
 }
 
-function moveRelayFocus(direction) {
+function moveRelayFocus(direction: Direction) {
   const current = document.activeElement
-  const relayNav = document.querySelector('[data-view-nav="relay"]')
-  const refreshButton = document.querySelector('[data-refresh-button]')
+  const relayNav = document.querySelector<HTMLElement>('[data-view-nav="relay"]')
+  const refreshButton = document.querySelector<HTMLElement>('[data-refresh-button]')
   const cards = visibleElements('[data-download-card], [data-relay-card]')
   const actions = visibleElements('[data-relay-action]')
   const modalActions = visibleElements('[data-modal-action]')
@@ -407,7 +430,7 @@ function moveRelayFocus(direction) {
       if (direction === 'down') focusElement(modalActions[0])
       return
     }
-    const modalIndex = modalActions.indexOf(current)
+    const modalIndex = modalActions.findIndex((action) => action === current)
     if (direction === 'up' && modalClose) focusElement(modalClose)
     if (direction === 'left') focusElement(modalActions[Math.max(0, modalIndex - 1)] || modalActions[0])
     if (direction === 'right') focusElement(modalActions[Math.min(modalActions.length - 1, modalIndex + 1)] || modalActions[0])
@@ -432,35 +455,35 @@ function moveRelayFocus(direction) {
     return
   }
 
-  const cardIndex = cards.indexOf(current)
+  const cardIndex = cards.findIndex((card) => card === current)
   if (cardIndex !== -1) {
     if (direction === 'up') focusElement(cardIndex === 0 ? relayNav : cards[cardIndex - 1])
     if (direction === 'down') focusElement(cards[Math.min(cards.length - 1, cardIndex + 1)])
     if (direction === 'left') focusElement(relayNav)
     if (direction === 'right') {
-      const cardAction = [...current.querySelectorAll('[data-relay-action]')].find((element) => !element.disabled)
+      const cardAction = current.querySelector<HTMLElement>('[data-relay-action]:not(:disabled)')
       focusElement(cardAction)
     }
     return
   }
 
-  const actionIndex = actions.indexOf(current)
+  const actionIndex = actions.findIndex((action) => action === current)
   if (actionIndex === -1) {
     focusElement(actions[0] || relayNav)
     return
   }
 
   if (direction === 'up') {
-    const parentCard = current.closest('[data-relay-card]')
+    const parentCard = current.closest<HTMLElement>('[data-relay-card]')
     focusElement(actionIndex === 0 ? (parentCard || relayNav) : actions[actionIndex - 1])
   }
   if (direction === 'down') {
     focusElement(actions[Math.min(actions.length - 1, actionIndex + 1)])
   }
-  if (direction === 'left') focusElement(current.closest('[data-relay-card]') || relayNav)
+  if (direction === 'left') focusElement(current.closest<HTMLElement>('[data-relay-card]') || relayNav)
 }
 
-function onKeyDown(event) {
+function onKeyDown(event: KeyboardEvent) {
   const code = event.keyCode || event.which
   const isBack = code === 461 || event.key === 'Escape'
 
@@ -480,15 +503,15 @@ function onKeyDown(event) {
 
   if (code === 13 && document.activeElement?.matches?.('[data-relay-card]')) {
     event.preventDefault()
-    const cardAction = [...document.activeElement.querySelectorAll('[data-relay-action]')].find((element) => !element.disabled)
+    const cardAction = document.activeElement.querySelector<HTMLElement>('[data-relay-action]:not(:disabled)')
     focusElement(cardAction)
     return
   }
 
-  const directions = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' }
-  if (directions[code]) {
+  const direction = arrowDirections[code]
+  if (direction) {
     event.preventDefault()
-    moveRelayFocus(directions[code])
+    moveRelayFocus(direction)
   }
 }
 
@@ -496,15 +519,15 @@ onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
   refreshRelay()
   focusRelayLanding()
-  clockTimer = setInterval(() => { nowMs.value = Date.now() }, 1000)
+  clockTimer = window.setInterval(() => { nowMs.value = Date.now() }, 1000)
 })
 
 onBeforeUnmount(() => {
   refreshController.abort()
-  clearInterval(clockTimer)
-  clearTimeout(completedRefreshTimer)
-  clearTimeout(downloadRefreshTimer)
-  clearTimeout(toastTimer)
+  window.clearInterval(clockTimer)
+  window.clearTimeout(completedRefreshTimer)
+  window.clearTimeout(downloadRefreshTimer)
+  window.clearTimeout(toastTimer)
   window.removeEventListener('keydown', onKeyDown)
 })
 </script>
@@ -715,14 +738,14 @@ onBeforeUnmount(() => {
                 type="button"
                 data-relay-action
                 class="file-row reel-control"
-                :class="[`file-${file.state}`, { selected: selections[torrent.id]?.has(file.index) }]"
-                :disabled="file.state !== 'ready'"
-                :aria-pressed="file.state === 'ready' ? Boolean(selections[torrent.id]?.has(file.index)) : undefined"
+                :class="[`file-${file.state}`, { selected: isFileSelected(torrent.id, file.index) }]"
+                :disabled="file.state !== 'ready' || torrent.id === undefined"
+                :aria-pressed="file.state === 'ready' ? isFileSelected(torrent.id, file.index) : undefined"
                 @click="toggleSelection(torrent.id, file.index)"
               >
                 <span class="checkbox" aria-hidden="true">
                   <span v-if="file.state === 'promoted'">↗</span>
-                  <svg v-else-if="selections[torrent.id]?.has(file.index)" viewBox="0 0 20 20"><path d="m4 10 4 4 8-9" /></svg>
+                  <svg v-else-if="isFileSelected(torrent.id, file.index)" viewBox="0 0 20 20"><path d="m4 10 4 4 8-9" /></svg>
                   <span v-else-if="file.state !== 'ready'">!</span>
                 </span>
                 <span class="file-copy">
@@ -760,6 +783,7 @@ onBeforeUnmount(() => {
                   :class="{ cleared: torrent.removalClearance?.eligible }"
                   data-relay-action
                   :data-remove-torrent="torrent.hashString"
+                  :disabled="!torrent.hashString"
                   type="button"
                   @click="openRemoveConfirmation(torrent)"
                 >

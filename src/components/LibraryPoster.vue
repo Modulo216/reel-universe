@@ -1,29 +1,31 @@
-<script setup>
+<script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
-const props = defineProps({
-  src: { type: String, default: '' },
-  eager: Boolean,
-  viewport: Boolean,
-})
+const props = withDefaults(defineProps<{ src?: string; eager?: boolean; viewport?: boolean }>(), { src: '' })
 
-const failedSrc = ref('')
-const frame = ref(null)
+const failedSrc = ref<string | null>('')
+const frame = ref<HTMLElement | null>(null)
 const enteredViewport = ref(false)
 const supportsObserver = typeof IntersectionObserver === 'function'
-let observer
+let observer: IntersectionObserver | undefined
 
 onMounted(() => {
-  if (!props.viewport || !supportsObserver) return
-  observer = new IntersectionObserver((entries) => {
+  if (!props.viewport || !supportsObserver || !frame.value) return
+  observer = new IntersectionObserver((entries, currentObserver) => {
     if (!entries.some((entry) => entry.isIntersecting)) return
     enteredViewport.value = true
-    observer.disconnect()
+    currentObserver.disconnect()
   })
   observer.observe(frame.value)
 })
 
 onBeforeUnmount(() => observer?.disconnect())
+
+function markFailed(event: Event) {
+  if (event.currentTarget instanceof HTMLImageElement) {
+    failedSrc.value = event.currentTarget.getAttribute('src')
+  }
+}
 </script>
 
 <template>
@@ -38,7 +40,7 @@ onBeforeUnmount(() => observer?.disconnect())
       width="400"
       height="600"
       alt=""
-      @error="failedSrc = $event.currentTarget.getAttribute('src')"
+      @error="markFailed"
     />
   </span>
 </template>

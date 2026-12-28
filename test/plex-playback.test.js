@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { config } from '../server/config.js'
-import { findPlexApp, playInPlex, plexRequest, plexWebMovieUrl } from '../server/plex-playback.js'
+import { config } from '../server/config.ts'
+import { findPlexApp, playInPlex, plexRequest, plexWebMovieUrl } from '../server/plex-playback.ts'
 
 const livingRoom = { id: 'living-room', address: '192.0.2.213', plexClientId: 'plex-living-room' }
 const den = { id: 'den', address: '192.0.2.201', plexClientId: 'plex-den' }
@@ -123,6 +123,21 @@ test('keeps repeated client timeouts inside the readiness deadline', async () =>
 
   assert.deepEqual(timeouts, [8_000, 6_000])
   assert.equal(elapsed, 15_000)
+})
+
+test('requires a valid Plex queue ID before sending a Companion command', async () => {
+  const endpoints = []
+  await assert.rejects(playInPlex({ ratingKey: '901', mediaIndex: 0 }, livingRoom, {
+    launchPlex: async () => ({ coldStart: false }),
+    readToken: async () => 'server-token',
+    requestPlex: async (pathname) => {
+      endpoints.push(pathname)
+      if (pathname === '/identity') return { MediaContainer: { machineIdentifier: 'test-server' } }
+      if (pathname === '/clients') return { MediaContainer: { Server: [null, { machineIdentifier: livingRoom.plexClientId }] } }
+      return { MediaContainer: { playQueueID: { id: 91 } } }
+    },
+  }), { message: 'Plex did not return a play queue ID.' })
+  assert.deepEqual(endpoints, ['/identity', '/clients', '/playQueues'])
 })
 
 test('fails immediately when the client lookup returns an error other than a timeout', async () => {
