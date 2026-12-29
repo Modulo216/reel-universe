@@ -421,6 +421,10 @@ small.eyebrow {
   box-shadow: inset 0 1px rgba(255, 255, 255, 0.025), 0 16px 34px rgba(0, 0, 0, 0.12);
 }
 
+button.release-card {
+  cursor: pointer;
+}
+
 .reel-certified {
   --interaction-rgb: var(--certified-rgb);
   border-color: rgba(var(--certified-rgb), 0.54);
