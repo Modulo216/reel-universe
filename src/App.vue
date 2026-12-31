@@ -15,7 +15,9 @@ function navigate(view: ViewName) {
 </script>
 
 <template>
-  <RadarView v-if="activeView === 'radar'" @navigate="navigate" />
-  <RelayView v-else-if="activeView === 'relay'" @navigate="navigate" />
-  <LibraryView v-else @navigate="navigate" />
+  <KeepAlive>
+    <RadarView v-if="activeView === 'radar'" @navigate="navigate" />
+  </KeepAlive>
+  <RelayView v-if="activeView === 'relay'" @navigate="navigate" />
+  <LibraryView v-else-if="activeView === 'library'" @navigate="navigate" />
 </template>

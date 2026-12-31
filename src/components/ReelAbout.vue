@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onDeactivated, ref, useId } from 'vue'
 import type { AppStatusResponse, RelayStatusResponse } from '../../shared/api.ts'
 import { isLauncherVersion, LAUNCHER_VERSION_PARAMETER } from '../../shared/webos-launcher.ts'
 import { formatBytes, formatDuration } from '../display-formats.ts'
@@ -149,6 +149,10 @@ function handleTriggerKeys(event: KeyboardEvent) {
 }
 
 onBeforeUnmount(clearDialogListeners)
+onDeactivated(() => {
+  isOpen.value = false
+  clearDialogListeners()
+})
 </script>
 
 <template>
