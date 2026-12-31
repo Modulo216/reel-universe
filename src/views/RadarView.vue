@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import type { ApiError, RadarFeedResponse, RadarHandoffResponse, RadarLibraryMatchesResponse, RadarRelease } from '../../shared/api.ts'
 import tmdbLogo from '../../assets/tmdb-logo.svg'
 import MediaPoster from '../components/LibraryPoster.vue'
@@ -47,6 +47,7 @@ let requestController: AbortController | undefined
 let refreshTimer: number | undefined
 let clockTimer: number | undefined
 let toastTimer: number | undefined
+let radarActive = false
 
 const isRecommended = computed(() => !activeQuery.value)
 const heading = computed(() => (isRecommended.value ? 'Recommended for you' : `Results for “${activeQuery.value}”`))
@@ -75,7 +76,7 @@ function relativeTime(value: string) {
 
 function scheduleRecommendedRefresh() {
   window.clearTimeout(refreshTimer)
-  if (!isRecommended.value || document.hidden) return
+  if (!radarActive || !isRecommended.value || document.hidden) return
   refreshTimer = window.setTimeout(async () => {
     await loadFeed({ silent: true })
     scheduleRecommendedRefresh()
@@ -173,6 +174,7 @@ async function showRecommended() {
 
 async function focusFeedStart() {
   await nextTick()
+  if (!radarActive) return
   const firstTarget = visibleElement('.release-card:not(.skeleton-card)') || visibleElement('[data-nav="state-action"]')
   window.scrollTo(0, 0)
   firstTarget?.focus({ preventScroll: true })
@@ -180,10 +182,14 @@ async function focusFeedStart() {
 
 async function focusLandingStart() {
   await nextTick()
-  const initialTarget = visibleElement('[data-view-nav="radar"]') || visibleElement('[data-nav="search-button"]')
+  if (!radarActive) return
+  const initialTarget = visibleElement('[data-search-warning-close]') ||
+    visibleElement('[data-view-nav="radar"]') || visibleElement('[data-nav="search-button"]')
   initialTarget?.focus({ preventScroll: true })
   window.scrollTo(0, 0)
-  window.requestAnimationFrame(() => window.scrollTo(0, 0))
+  window.requestAnimationFrame(() => {
+    if (radarActive) window.scrollTo(0, 0)
+  })
 }
 
 function retry() {
@@ -191,6 +197,7 @@ function retry() {
 }
 
 function showToast(message: string, tone: ToastTone = 'success', duration = 7000, title?: string) {
+  if (!radarActive) return
   const titles: Partial<Record<ToastTone, string>> = {
     pending: 'Sending to Transmission',
     success: 'Download started',
@@ -207,13 +214,13 @@ function showToast(message: string, tone: ToastTone = 'success', duration = 7000
 function openDetails(item: RadarRelease) {
   libraryMatches.value = []
   selectedItem.value = item
-  nextTick(() => document.querySelector<HTMLElement>('.detail-close')?.focus())
+  nextTick(() => visibleElement('.detail-close')?.focus())
 }
 
 function closeDetails() {
   libraryMatches.value = []
   selectedItem.value = null
-  nextTick(() => document.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(selectedItemId.value || '')}"]`)?.focus())
+  nextTick(() => visibleElement(`[data-item-id="${CSS.escape(selectedItemId.value || '')}"]`)?.focus())
 }
 
 async function closeModal() {
@@ -242,7 +249,7 @@ async function playSearchMatch({ id, filename }: WarningMatch, target: EventTarg
   try {
     const result = await requestPlexPlayback(id, warning.csrfToken)
     if (result.status === 'choose-destination') {
-      if (searchWarning.value === warning) {
+      if (radarActive && searchWarning.value === warning) {
         destinationTrigger = button
         destinationChoice.value = { ...result, id, title: filename, csrfToken: warning.csrfToken }
       }
@@ -331,6 +338,7 @@ function onVisibilityChange() {
     window.clearTimeout(refreshTimer)
     return
   }
+  if (!radarActive || loading.value || refreshing.value) return
   if (isRecommended.value && fetchedAt.value) {
     const age = Date.now() - new Date(fetchedAt.value).getTime()
     if (age >= AUTO_REFRESH_MS) {
@@ -342,12 +350,13 @@ function onVisibilityChange() {
 }
 
 function focusElement(element: HTMLElement | null | undefined) {
-  if (!element) return
+  if (!radarActive || !element?.isConnected) return
   element.focus({ preventScroll: true })
   element.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' })
 }
 
 function visibleElement(selector: string) {
+  if (!radarActive) return null
   const element = document.querySelector<HTMLElement>(selector)
   if (!element) return null
   const rect = element.getBoundingClientRect()
@@ -495,23 +504,45 @@ onMounted(() => {
     window.history.scrollRestoration = 'manual'
   }
   window.scrollTo(0, 0)
+})
+
+onActivated(() => {
+  radarActive = true
   window.addEventListener('keydown', onKeyDown)
   document.addEventListener('visibilitychange', onVisibilityChange)
+  clock.value = new Date()
   clockTimer = window.setInterval(() => {
     clock.value = new Date()
   }, 30_000)
-  loadFeed().then(() => {
-    if (isRecommended.value) focusLandingStart()
-  })
+  if (!requestController) {
+    void loadFeed().then(() => {
+      if (isRecommended.value) void focusLandingStart()
+    })
+    return
+  }
+  void focusLandingStart()
+  onVisibilityChange()
 })
 
-onBeforeUnmount(() => {
-  requestController?.abort()
+function pauseRadar() {
+  radarActive = false
   window.clearTimeout(refreshTimer)
   window.clearTimeout(toastTimer)
   window.clearInterval(clockTimer)
   window.removeEventListener('keydown', onKeyDown)
   document.removeEventListener('visibilitychange', onVisibilityChange)
+  selectedItem.value = null
+  libraryMatches.value = []
+  destinationChoice.value = null
+  destinationTrigger = null
+  toast.value = null
+}
+
+// Give in-flight searches a chance to finish while Radar is hidden.
+onDeactivated(pauseRadar)
+onBeforeUnmount(() => {
+  pauseRadar()
+  requestController?.abort()
 })
 </script>
 
