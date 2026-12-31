@@ -69,13 +69,6 @@ const torrentSections = computed(() => [
   }] : []),
 ])
 
-const summary = computed(() => ({
-  completed: torrents.value.length,
-  promoted: torrents.value.filter((torrent) => torrent.promotionState === 'promoted').length,
-  readyFiles: torrents.value.reduce((count, torrent) => count + torrent.readyCount, 0),
-  plexIndexedFiles: torrents.value.reduce((count, torrent) => count + torrent.plexIndexedCount, 0),
-}))
-
 const toastTitles = {
   success: 'Relay complete',
   warning: 'Needs attention',
@@ -554,25 +547,6 @@ onBeforeUnmount(() => {
         <RefreshButton :busy="refreshingDownloads" @refresh="refreshRelay" />
       </section>
 
-      <section class="stat-grid" aria-label="Media summary">
-        <article class="stat-card accent-cyan">
-          <span class="stat-icon">↓</span>
-          <div><strong>{{ summary.completed }}</strong><span>Completed downloads</span></div>
-        </article>
-        <article class="stat-card accent-violet">
-          <span class="stat-icon">↗</span>
-          <div><strong>{{ summary.readyFiles }}</strong><span>Files ready to relay</span></div>
-        </article>
-        <article class="stat-card accent-green">
-          <span class="stat-icon">↗</span>
-          <div><strong>{{ summary.promoted }}</strong><span>Fully linked</span></div>
-        </article>
-        <article class="stat-card accent-plex">
-          <span class="stat-icon">✓</span>
-          <div><strong>{{ summary.plexIndexedFiles }}</strong><span>Files indexed by Plex</span></div>
-        </article>
-      </section>
-
       <section v-if="downloads.length || downloadError" class="download-section" aria-labelledby="downloads-heading">
         <div class="download-heading">
           <div>
@@ -580,7 +554,8 @@ onBeforeUnmount(() => {
             <h2 id="downloads-heading">In progress</h2>
           </div>
           <span v-if="!downloadError" class="download-cadence" :class="{ live: fastDownloadRefresh }">
-            <i></i> AUTO · {{ refreshIntervalSeconds }} SEC
+            <i aria-hidden="true"></i>
+            {{ downloads.length }} torrent{{ downloads.length === 1 ? '' : 's' }} · Auto {{ refreshIntervalSeconds }} sec
           </span>
         </div>
 
