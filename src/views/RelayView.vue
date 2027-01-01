@@ -5,7 +5,6 @@ import type {
   RelayDownload,
   RelayDownloadAction,
   RelayDownloadsResponse,
-  RelayFile,
   RelayPromotionResponse,
   RelayRemovalResponse,
   RelayStatusResponse,
@@ -17,8 +16,8 @@ import ReelToast from '../components/ReelToast.vue'
 import RefreshButton from '../components/RefreshButton.vue'
 import RelayCancelDownloadDialog from '../components/RelayCancelDownloadDialog.vue'
 import RelayDownloadCard from '../components/RelayDownloadCard.vue'
+import RelayTorrentCard from '../components/RelayTorrentCard.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
-import { formatBytes, formatDuration } from '../display-formats.ts'
 import { needsFastDownloadRefresh } from '../relay-downloads.ts'
 import type { Toast } from '../ui-types.ts'
 import { arrowDirections, headerNavigationSelector, moveHeaderFocus } from '../view-navigation.ts'
@@ -249,10 +248,6 @@ function toggleSelection(torrentId: number | undefined, fileIndex: number) {
   selections[torrentId] = current
 }
 
-function isFileSelected(torrentId: number | undefined, fileIndex: number) {
-  return torrentId !== undefined && (selections[torrentId]?.has(fileIndex) ?? false)
-}
-
 function selectedIndexes(torrentId: number | undefined) {
   return torrentId === undefined ? [] : [...(selections[torrentId] || [])]
 }
@@ -345,60 +340,11 @@ async function removeTorrentData() {
   }
 }
 
-function formatDate(timestamp?: number) {
-  if (!timestamp) return 'Recently completed'
-  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(timestamp * 1000))
-}
-
 function formatClock(date: Date) {
   return new Intl.DateTimeFormat(undefined, {
     hour: 'numeric',
     minute: '2-digit',
   }).format(date)
-}
-
-function liveSeedingSeconds(torrent: RelayTorrent) {
-  const reported = Math.max(0, Number(torrent.secondsSeeding) || 0)
-  if (torrent.status !== 6) return reported
-  return reported + Math.max(0, Math.floor((nowMs.value - torrentSnapshotAtMs.value) / 1000))
-}
-
-function formatRatio(ratio?: number) {
-  const value = Number(ratio)
-  return Number.isFinite(value) && value >= 0 ? value.toFixed(2) : '—'
-}
-
-function relayStatusLabel(torrent: RelayTorrent) {
-  if (torrent.promotionState === 'promoted') {
-    return torrent.plexSyncState === 'indexed'
-      ? 'Promoted & Plex Synced'
-      : 'Promoted · Waiting for Plex Sync'
-  }
-  if (torrent.promotionState === 'partial') return 'Partially Promoted'
-  if (torrent.promotionState === 'blocked' || torrent.conflictCount) return 'Not Promoted · Needs Attention'
-  if (torrent.promotionState === 'empty') return 'Not Promoted · No Eligible Videos'
-  return 'Not Promoted'
-}
-
-function relayStatusTone(torrent: RelayTorrent) {
-  if (torrent.promotionState === 'promoted') return torrent.plexSyncState === 'indexed' ? 'synced' : 'waiting'
-  if (torrent.promotionState === 'partial') return 'partial'
-  if (torrent.promotionState === 'blocked' || torrent.conflictCount || torrent.promotionState === 'empty') return 'attention'
-  return 'ready'
-}
-
-function fileStateLabel(file: RelayFile) {
-  if (file.state === 'promoted') {
-    if (file.plexState === 'indexed') return 'In Plex'
-    if (file.plexState === 'pending') return 'Waiting for Plex'
-    return 'Linked'
-  }
-  return {
-    ready: 'Ready',
-    conflict: 'Filename conflict',
-    missing: 'Missing',
-    invalid: 'Blocked',
-  }[file.state] || file.state
 }
 
 function focusElement(element: HTMLElement | null | undefined) {
@@ -686,99 +632,18 @@ onBeforeUnmount(() => {
             </div>
 
             <div v-if="section.torrents.length" class="torrent-list">
-          <article
-            v-for="torrent in section.torrents"
-            :key="torrent.id"
-            class="torrent-card reel-panel"
-            :class="[`state-${torrent.promotionState}`, { 'compact-promoted': torrent.promotionState === 'promoted', 'reel-cleared': torrent.removalClearance?.eligible }]"
-            data-relay-card
-            tabindex="0"
-          >
-            <div class="torrent-header">
-              <div class="torrent-title-wrap">
-                <div class="torrent-badges">
-                  <span class="state-badge" :class="relayStatusTone(torrent)">{{ relayStatusLabel(torrent) }}</span>
-                  <span v-if="torrent.promotionState !== 'promoted'" class="file-count">{{ torrent.files.length }} video{{ torrent.files.length === 1 ? '' : 's' }}</span>
-                </div>
-                <h3>{{ torrent.name }}</h3>
-                <p class="torrent-meta">
-                  <span>{{ formatBytes(torrent.totalSize) }}</span>
-                  <b>•</b>
-                  <span>Finished {{ formatDate(torrent.doneDate) }}</span>
-                  <b>•</b>
-                  <span class="seed-meta">
-                  <span class="seed-indicator" :class="{ active: torrent.status === 6 }"></span>
-                  {{ torrent.status === 6 ? 'Seeding' : 'Seeded' }} {{ formatDuration(liveSeedingSeconds(torrent)) }}
-                  </span>
-                  <b>•</b> Ratio {{ formatRatio(torrent.uploadRatio) }}
-                  <b>•</b> {{ formatBytes(torrent.uploadedEver) }} uploaded
-                </p>
-              </div>
+              <RelayTorrentCard
+                v-for="torrent in section.torrents"
+                :key="torrent.id"
+                :torrent="torrent"
+                :selected-file-indexes="torrent.id === undefined ? undefined : selections[torrent.id]"
+                :now-ms="nowMs"
+                :snapshot-at-ms="torrentSnapshotAtMs"
+                @toggle-file="toggleSelection(torrent.id, $event)"
+                @promote="openConfirmation(torrent)"
+                @remove="openRemoveConfirmation(torrent)"
+              />
             </div>
-
-            <div v-if="torrent.promotionState !== 'promoted' && torrent.files.length" class="file-list">
-              <button
-                v-for="file in torrent.files"
-                :key="file.index"
-                type="button"
-                data-relay-action
-                class="file-row reel-control"
-                :class="[`file-${file.state}`, { selected: isFileSelected(torrent.id, file.index) }]"
-                :disabled="file.state !== 'ready' || torrent.id === undefined"
-                :aria-pressed="file.state === 'ready' ? isFileSelected(torrent.id, file.index) : undefined"
-                @click="toggleSelection(torrent.id, file.index)"
-              >
-                <span class="checkbox" aria-hidden="true">
-                  <span v-if="file.state === 'promoted'">↗</span>
-                  <svg v-else-if="isFileSelected(torrent.id, file.index)" viewBox="0 0 20 20"><path d="m4 10 4 4 8-9" /></svg>
-                  <span v-else-if="file.state !== 'ready'">!</span>
-                </span>
-                <span class="file-copy">
-                  <strong>{{ file.name }}</strong>
-                  <small>{{ file.relativePath }}</small>
-                </span>
-                <span class="file-meta">
-                  <strong>{{ formatBytes(file.size) }}</strong>
-                  <small :class="file.plexState === 'indexed' ? 'plex-indexed' : (file.plexState === 'pending' ? 'plex-pending' : file.state)">{{ fileStateLabel(file) }}</small>
-                </span>
-              </button>
-            </div>
-
-            <div v-else-if="torrent.promotionState !== 'promoted'" class="no-video-note">No video files over 300 MB were found in this torrent.</div>
-
-            <div class="torrent-footer" :class="{ compact: torrent.promotionState === 'promoted' }">
-              <div v-if="torrent.promotionState !== 'promoted'" class="footer-message">
-                <span class="pulse-disc"></span>
-                <p><strong>{{ selectedIndexes(torrent.id).length }} selected</strong><small>Hard links use no extra disk space</small></p>
-              </div>
-
-              <div class="torrent-actions">
-                <button
-                  v-if="torrent.readyCount"
-                  class="promote-button reel-control"
-                  data-relay-action
-                  :disabled="!selectedIndexes(torrent.id).length"
-                  @click="openConfirmation(torrent)"
-                >
-                  Promote selected
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
-                </button>
-                <button
-                  class="remove-button reel-control"
-                  :class="{ cleared: torrent.removalClearance?.eligible }"
-                  data-relay-action
-                  :data-remove-torrent="torrent.hashString"
-                  :disabled="!torrent.hashString"
-                  type="button"
-                  @click="openRemoveConfirmation(torrent)"
-                >
-                  Remove
-                  <span aria-hidden="true">×</span>
-                </button>
-              </div>
-            </div>
-          </article>
-        </div>
 
             <div v-else-if="section.id === 'completed'" class="empty-state">
               <div class="empty-orbit"><span>✓</span></div>
@@ -847,3 +712,4 @@ onBeforeUnmount(() => {
 
 <style scoped src="../styles/relay-dialog.css"></style>
 <style scoped src="../styles/relay.css"></style>
+<style scoped src="../styles/relay-promote-button.css"></style>
