@@ -3,6 +3,7 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 import type { ApiError, RadarFeedResponse, RadarHandoffResponse, RadarLibraryMatchesResponse, RadarRelease } from '../../shared/api.ts'
 import tmdbLogo from '../../assets/tmdb-logo.svg'
 import PlaybackDestinationPicker from '../components/PlaybackDestinationPicker.vue'
+import RadarDuplicateWarningDialog from '../components/RadarDuplicateWarningDialog.vue'
 import RadarReleaseCard from '../components/RadarReleaseCard.vue'
 import RadarReleaseDetailsDialog from '../components/RadarReleaseDetailsDialog.vue'
 import ReelAbout from '../components/ReelAbout.vue'
@@ -13,9 +14,6 @@ import { requestPlexPlayback } from '../plex-playback.ts'
 import type { PlaybackDestination, Toast, ToastTone } from '../ui-types.ts'
 import { arrowDirections, headerNavigationSelector, moveHeaderFocus } from '../view-navigation.ts'
 import type { Direction, ViewName } from '../view-navigation.ts'
-
-type LibraryMatch = RadarLibraryMatchesResponse['playbackMatches'][number]
-type WarningMatch = Omit<LibraryMatch, 'id'> & { id?: string }
 
 const emit = defineEmits<{ navigate: [view: ViewName] }>()
 
@@ -51,7 +49,7 @@ let radarActive = false
 const isRecommended = computed(() => !activeQuery.value)
 const heading = computed(() => (isRecommended.value ? 'Recommended for you' : `Results for “${activeQuery.value}”`))
 const resultLabel = computed(() => `${items.value.length} ${items.value.length === 1 ? 'release' : 'releases'}`)
-const warningMatches = computed<WarningMatch[]>(() => {
+const warningMatches = computed(() => {
   const warning = searchWarning.value
   if (!warning) return []
   return warning.playbackMatches || warning.matches.map((filename) => ({ filename }))
@@ -237,9 +235,9 @@ async function closeModal() {
   }
 }
 
-async function playSearchMatch({ id, filename }: WarningMatch, target: EventTarget | null) {
+async function playSearchMatch(id: string, filename: string, target: EventTarget | null) {
   const warning = searchWarning.value
-  if (!id || !warning || playingMatchId.value) return
+  if (!warning || playingMatchId.value) return
   const button = target instanceof HTMLElement ? target : null
   playingMatchId.value = id
   window.clearTimeout(toastTimer)
@@ -684,48 +682,18 @@ onBeforeUnmount(() => {
     </section>
 
     <div v-if="searchWarning || selectedItem" v-show="!destinationChoice" class="modal-backdrop" role="presentation" @click.self="closeModal">
-      <section
+      <RadarDuplicateWarningDialog
         v-if="libraryMatches.length || warningMatches.length"
-        class="detail-modal"
-        :class="selectedItem?.avFit ? `certified-rank-${selectedItem.avFit.rank}` : null"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="detail-title"
-      >
-        <div class="detail-content library-warning" :class="{ 'search-warning': searchWarning }">
-          <h2 id="detail-title">Possible duplicate</h2>
-          <p v-if="searchWarning">Files in your movie library match “{{ activeQuery }}”.</p>
-          <p v-else>These titles in your movie library look similar to this release.</p>
-          <ul v-if="searchWarning" class="search-match-list" data-search-warning-list>
-            <li v-for="match in warningMatches" :key="match.id || match.filename" class="search-match-row">
-              <div class="search-match-name">
-                <span>{{ match.filename }}</span>
-                <small v-if="match.folder">{{ match.folder }}</small>
-              </div>
-              <button
-                v-if="match.id"
-                class="transmission-button search-match-play reel-control"
-                data-search-warning-action
-                type="button"
-                :aria-label="`Play ${match.filename} in Plex`"
-                :aria-busy="playingMatchId === match.id"
-                :disabled="Boolean(playingMatchId)"
-                @click="playSearchMatch(match, $event.currentTarget)"
-              >{{ playingMatchId === match.id ? 'Opening Plex…' : '▶ Play in Plex' }}</button>
-            </li>
-          </ul>
-          <ul v-else>
-            <li v-for="filename in libraryMatches" :key="filename">{{ filename }}</li>
-          </ul>
-          <div v-if="searchWarning" class="library-warning-actions">
-            <button class="transmission-button reel-control" data-search-warning-close data-search-warning-action type="button" @click="closeModal">Continue to results</button>
-          </div>
-          <div v-else class="library-warning-actions">
-            <button class="transmission-button library-cancel reel-control" data-library-cancel type="button" @click="closeDetails">Cancel</button>
-            <button class="transmission-button reel-control" data-library-confirm type="button" :disabled="addingToTransmission" @click="addToTransmission(true)">Add anyway</button>
-          </div>
-        </div>
-      </section>
+        :search-query="searchWarning ? activeQuery : null"
+        :search-matches="warningMatches"
+        :library-matches="libraryMatches"
+        :playing-match-id="playingMatchId"
+        :adding="addingToTransmission"
+        @play="playSearchMatch"
+        @continue="closeModal"
+        @cancel="closeDetails"
+        @add-anyway="addToTransmission(true)"
+      />
       <RadarReleaseDetailsDialog
         v-else-if="selectedItem"
         :item="selectedItem"
@@ -747,5 +715,4 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped src="../styles/radar-release.css"></style>
-<style scoped src="../styles/radar-dialog.css"></style>
 <style scoped src="../styles/radar.css"></style>
