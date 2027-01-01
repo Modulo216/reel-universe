@@ -1,0 +1,143 @@
+.detail-modal :deep(.certified-watermark) {
+  z-index: 0;
+  top: 51%;
+  right: 8%;
+  width: 44%;
+  height: auto;
+  opacity: 0.19;
+}
+
+.detail-modal :deep(.certified-watermark svg) {
+  height: auto;
+}
+
+.detail-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 54px;
+}
+
+.detail-tags {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.detail-close {
+  display: grid;
+  width: 58px;
+  height: 58px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: #b6c8c3;
+  font-size: 36px;
+  line-height: 1;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.section-kicker {
+  color: var(--mint);
+  font-weight: 800;
+  letter-spacing: 0.19em;
+}
+
+.detail-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 13px;
+}
+
+.detail-stats > div {
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.detail-stats span {
+  display: block;
+  margin-bottom: 6px;
+  color: #708983;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+.detail-stats strong {
+  font-size: 22px;
+}
+
+.detail-stats .positive {
+  color: var(--mint);
+}
+
+.iptorrents-link {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+  color: var(--mint);
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+
+.transmission-handoff {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-top: 22px;
+  padding: 20px 22px;
+  border: 1px solid rgba(113, 246, 189, 0.19);
+  border-radius: 14px;
+  color: #91a9a3;
+  background: rgba(113, 246, 189, 0.035);
+}
+
+.handoff-copy {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 15px;
+}
+
+.handoff-icon {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 12px;
+  color: #082017;
+  font-size: 24px;
+  font-weight: 900;
+  background: var(--mint);
+  box-shadow: 0 0 22px rgba(113, 246, 189, 0.18);
+}
+
+.handoff-copy strong,
+.handoff-copy p {
+  display: block;
+  margin: 0;
+}
+
+.handoff-copy strong {
+  color: #e9f6f2;
+  font-size: 19px;
+}
+
+.handoff-copy p {
+  margin-top: 4px;
+  font-size: 17px;
+}
+
+@media (max-width: 1100px) {
+  .transmission-handoff { align-items: stretch; flex-direction: column; }
+}
+
+@media (max-width: 620px) {
+  .detail-modal :deep(.certified-watermark) { width: 57%; }
+}
