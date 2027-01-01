@@ -16,11 +16,12 @@ import { resolvePlaybackDestination } from './playback-devices.ts'
 import { getPlexState, invalidatePlexCache } from './plex-library.ts'
 import type { PlexMediaVersion } from './plex-library.ts'
 import { fetchPlexPoster, getPlexPlaybackCounts, playInPlex, plexWebMovieUrl } from './plex-playback.ts'
+import { manageRelayDownload } from './relay-download-actions.ts'
 import {
   analyzeVideoFile, isPathInside, MIN_VIDEO_SIZE, promoteSelectedFiles, settleCompletedTorrentFiles as settleTorrentFiles,
 } from './relay-promotion.ts'
 import { getRelayDownloads, publicPlexState, publicTorrent, readRelayTorrents } from './relay-torrents.ts'
-import { libraryPlaySchema, relayPromoteSchema, relayRemoveSchema, torrentHashSchema } from './schemas/http.ts'
+import { libraryPlaySchema, relayDownloadActionSchema, relayPromoteSchema, relayRemoveSchema, torrentHashSchema } from './schemas/http.ts'
 import type { TransmissionTorrent } from './schemas/transmission.ts'
 import { getTransmissionState, getTransmissionTransferTotals, transmissionRpc } from './transmission.ts'
 import { TRANSMISSION_ACTIVITY_FIELDS } from './transmission-diagnostics.ts'
@@ -347,6 +348,13 @@ export async function handleRelayApi(request: IncomingMessage, response: ServerR
     if (request.method === 'GET' && url.pathname === '/api/relay/downloads') {
       const downloads = await getRelayDownloads()
       return sendJson(response, 200, { downloads, refreshedAt: new Date().toISOString() } satisfies RelayDownloadsResponse)
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/relay/downloads/action') {
+      verifyMutationRequest(request, CSRF_TOKEN, 'Refresh the page and try again.')
+      const body = relayDownloadActionSchema.safeParse(await readJsonBody(request, RELAY_BODY_LIMIT))
+      if (!body.success) return sendJson(response, 400, { error: 'A valid download action is required.' })
+      return sendJson(response, 200, await manageRelayDownload(body.data, { getMount: getMountState }))
     }
 
     if (request.method === 'GET' && url.pathname === '/api/relay/torrents') {

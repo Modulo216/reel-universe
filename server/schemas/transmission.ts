@@ -46,7 +46,11 @@ const addedTorrentSchema = z.object({
 })
 
 export const transmissionResultSchemas = {
-  'session-get': z.object({ version: z.string().optional() }),
+  'session-get': z.object({
+    version: z.string().optional(),
+    'incomplete-dir-enabled': z.boolean().optional(),
+    'incomplete-dir': z.string().optional(),
+  }),
   'session-stats': z.object({
     'cumulative-stats': z.object({
       uploadedBytes: z.int().nonnegative(),
@@ -58,6 +62,8 @@ export const transmissionResultSchemas = {
     'torrent-added': addedTorrentSchema.optional(),
     'torrent-duplicate': addedTorrentSchema.optional(),
   }),
+  'torrent-start': z.object({}),
+  'torrent-stop': z.object({}),
   'torrent-remove': z.object({}),
 }
 

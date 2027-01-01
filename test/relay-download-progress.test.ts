@@ -41,8 +41,10 @@ test('reads fresh download progress while a completed torrent is still being che
 })
 
 test('maps an incomplete Transmission torrent to safe progress data', () => {
+  const hashString = 'a'.repeat(40)
   const download = mapActiveDownload({
     id: 17,
+    hashString: hashString.toUpperCase(),
     name: 'Example Download',
     status: 4,
     percentDone: 0.625,
@@ -60,6 +62,7 @@ test('maps an incomplete Transmission torrent to safe progress data', () => {
 
   assert.deepEqual(download, {
     id: 17,
+    hashString,
     name: 'Example Download',
     status: 4,
     percentDone: 0.625,

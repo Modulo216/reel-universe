@@ -13,6 +13,8 @@ test('decodes the fields used by each Transmission method', async ({ onTestFinis
     }))
     .mockResolvedValueOnce(complete({ 'torrent-duplicate': { id: 7 } }))
     .mockResolvedValueOnce(Response.json({ result: 'success' }))
+    .mockResolvedValueOnce(Response.json({ result: 'success' }))
+    .mockResolvedValueOnce(Response.json({ result: 'success' }))
 
   assert.deepEqual(await transmissionRpc('session-get'), { version: '4.1.5' })
   assert.deepEqual(await transmissionRpc('torrent-get', { fields: ['id', 'percentDone', 'eta'] }), {
@@ -24,6 +26,11 @@ test('decodes the fields used by each Transmission method', async ({ onTestFinis
   assert.deepEqual(await transmissionRpc('torrent-remove', {
     ids: ['a'.repeat(40)], 'delete-local-data': true,
   }), {})
+  const ids = ['b'.repeat(40)] as const
+  for (const method of ['torrent-stop', 'torrent-start'] as const) {
+    assert.deepEqual(await transmissionRpc(method, { ids }), {})
+    assert.deepEqual(JSON.parse(String(mockedFetch.mock.lastCall?.[1]?.body)), { method, arguments: { ids } })
+  }
 })
 
 test('rejects malformed envelopes and torrent records without reporting a successful empty list', async ({ onTestFinished }) => {

@@ -29,6 +29,7 @@ vi.mock('../server/transmission.ts', { spy: true })
 
 test('validates each mutation before local work, then serves the public response for valid requests', async ({ onTestFinished }) => {
   const hashString = 'a'.repeat(40)
+  const downloadHash = 'b'.repeat(40)
   const sourceUrl = 'https://iptorrents.com/download/fixture?passkey=fixture-secret'
   const csrfFeed = 'https://iptorrents.com/t.rss?u=fixture;tp=fixture;29;pins;download'
   const xml = `<rss><channel><title>Fixture</title><item><title>Fixture Movie</title>
@@ -57,9 +58,12 @@ test('validates each mutation before local work, then serves the public response
   vi.mocked(resolvePlaybackDestination).mockResolvedValue({ tvs: [{ id: 'den', label: 'den' }] })
   const browserUrl = 'http://127.0.0.1:32400/web/index.html#!/fixture'
   vi.mocked(plexWebMovieUrl).mockResolvedValue(browserUrl)
-  vi.mocked(transmissionRpc).mockImplementation(async (method) => {
-    if (method === 'torrent-remove') return {}
+  vi.mocked(transmissionRpc).mockImplementation(async (method, args) => {
+    if (method === 'torrent-remove' || method === 'torrent-start') return {}
     assert.equal(method, 'torrent-get')
+    if (args.ids?.includes(downloadHash)) {
+      return { torrents: [{ hashString: downloadHash, status: 0, percentDone: 0.3, leftUntilDone: 10 }] }
+    }
     return { torrents: [{
       id: 7, name: 'Fixture Movie', hashString, status: 6, percentDone: 1, leftUntilDone: 0,
       downloadDir: '/fixture/downloads', files: [{ name: 'fixture.mkv', length: 100, bytesCompleted: 100 }],
@@ -106,6 +110,8 @@ test('validates each mutation before local work, then serves the public response
   vi.mocked(readFile).mockClear()
   for (const [route, body] of [
     ['/api/relay/remove', { hashString: 7 }],
+    ['/api/relay/downloads/action', { hashString: 7, action: 'pause' }],
+    ['/api/relay/downloads/action', { hashString: downloadHash, action: 'cancel' }],
     ['/api/relay/promote', { torrentId: 7, fileIndexes: [0, '1'] }],
     ['/api/relay/promote', { torrentId: 7, fileIndexes: [] }],
     ['/api/library/play', { id: `${hashString}:0`, tvId: '192.0.2.50' }],
@@ -123,6 +129,7 @@ test('validates each mutation before local work, then serves the public response
   assert.equal((await post('/api/radar/transmission', JSON.stringify({ itemId }), { Origin: 'null' })).status, 403)
   assert.equal((await post('/api/relay/remove', JSON.stringify({ hashString }), { Origin: 'http://example.invalid' })).status, 403)
   assert.equal((await post('/api/relay/remove', JSON.stringify({ hashString }), { 'X-CSRF-Token': 'wrong' })).status, 403)
+  assert.equal((await post('/api/relay/downloads/action', JSON.stringify({ hashString: downloadHash, action: 'resume' }), { 'X-CSRF-Token': 'wrong' })).status, 403)
   for (const downstream of [findStorageMount, readFile, getPlexState, resolvePlaybackDestination,
     transmissionRpc, promoteSelectedFiles, addRadarTorrent]) {
     assert.equal(vi.mocked(downstream).mock.calls.length, 0)
@@ -137,6 +144,10 @@ test('validates each mutation before local work, then serves the public response
   assert.deepEqual(vi.mocked(transmissionRpc).mock.calls.at(-1), [
     'torrent-remove', { ids: [hashString], 'delete-local-data': true },
   ])
+  assert.deepEqual(await post('/api/relay/downloads/action', JSON.stringify({ hashString: downloadHash, action: 'resume' })), {
+    status: 200, data: { action: 'resume' },
+  })
+  assert.deepEqual(vi.mocked(transmissionRpc).mock.calls.at(-1), ['torrent-start', { ids: [downloadHash] }])
   const completed = await get('/api/relay/torrents')
   assert.equal(completed.torrents[0].files[0].relativePath, 'fixture.mkv')
   assert.ok(!JSON.stringify(completed).includes('/fixture/'))

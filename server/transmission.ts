@@ -11,6 +11,8 @@ type RpcArgs = {
   'session-stats': [args?: undefined]
   'torrent-get': [args: { fields: readonly (keyof TransmissionTorrent)[]; ids?: readonly (number | string)[] }]
   'torrent-add': [args: { metainfo: string; 'download-dir': string; paused: boolean }]
+  'torrent-start': [args: { ids: readonly [string, ...string[]] }]
+  'torrent-stop': [args: { ids: readonly [string, ...string[]] }]
   'torrent-remove': [args: { ids: readonly [string, ...string[]]; 'delete-local-data': boolean }]
 }
 
