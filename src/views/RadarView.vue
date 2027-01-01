@@ -2,8 +2,8 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import type { ApiError, RadarFeedResponse, RadarHandoffResponse, RadarLibraryMatchesResponse, RadarRelease } from '../../shared/api.ts'
 import tmdbLogo from '../../assets/tmdb-logo.svg'
-import MediaPoster from '../components/LibraryPoster.vue'
 import PlaybackDestinationPicker from '../components/PlaybackDestinationPicker.vue'
+import RadarReleaseCard from '../components/RadarReleaseCard.vue'
 import ReelAbout from '../components/ReelAbout.vue'
 import ReelToast from '../components/ReelToast.vue'
 import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
@@ -639,7 +639,12 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="loading" class="release-grid" :class="{ 'poster-grid': !isRecommended }" aria-label="Loading releases">
-        <article v-for="index in 10" :key="index" class="release-card skeleton-card">
+        <article
+          v-for="index in 10"
+          :key="index"
+          class="release-card skeleton-card"
+          :class="{ 'with-poster': !isRecommended }"
+        >
           <div class="skeleton skeleton-tag"></div>
           <div class="skeleton skeleton-title"></div>
           <div class="skeleton skeleton-title short"></div>
@@ -668,42 +673,14 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-else class="release-grid" :class="{ 'poster-grid': !isRecommended }">
-        <button
+        <RadarReleaseCard
           v-for="(item, index) in items"
           :key="item.id"
-          :data-item-id="item.id"
-          :data-card-index="index"
-          class="release-card reel-panel"
-          :class="item.avFit ? ['reel-certified', `certified-rank-${item.avFit.rank}`] : []"
-          data-focusable
-          type="button"
-          @click="rememberAndOpen(item)"
-        >
-          <div class="card-glow"></div>
-          <div class="release-layout">
-            <MediaPoster v-if="!isRecommended" class="radar-card-poster" :src="item.posterUrl" viewport />
-            <div class="release-details">
-              <div class="card-topline">
-                <span class="category-pill">{{ item.category }}</span>
-                <span v-if="item.avFit" class="certified-badge">
-                  REEL CERTIFIED <b>#{{ item.avFit.rank }}</b>
-                </span>
-              </div>
-              <div class="card-copy">
-                <h3>{{ item.title }}</h3>
-                <p v-if="item.avFit?.signals.length" class="fit-summary">{{ item.avFit.signals.slice(0, 3).join(' · ') }}</p>
-              </div>
-              <div class="card-meta">
-                <span>{{ item.size }}</span>
-                <span class="seed-count"><i></i>{{ item.seeders }} seeds</span>
-              </div>
-              <div class="card-footer">
-                <span>{{ item.publishedLabel }}</span>
-                <span class="details-cue">DETAILS <b>›</b></span>
-              </div>
-            </div>
-          </div>
-        </button>
+          :item="item"
+          :index="index"
+          :show-poster="!isRecommended"
+          @open="rememberAndOpen(item)"
+        />
       </div>
     </section>
 
@@ -811,4 +788,5 @@ onBeforeUnmount(() => {
   </main>
 </template>
 
+<style scoped src="../styles/radar-release.css"></style>
 <style scoped src="../styles/radar.css"></style>

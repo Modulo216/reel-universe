@@ -1,0 +1,168 @@
+button.release-card {
+  cursor: pointer;
+}
+
+.reel-certified .card-glow {
+  opacity: 0.16;
+  background: var(--certified);
+}
+
+.release-card:focus {
+  z-index: 2;
+}
+
+.card-glow {
+  position: absolute;
+  right: -70px;
+  bottom: -110px;
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  opacity: 0.08;
+  background: var(--mint);
+  filter: blur(25px);
+  transition: opacity 140ms ease;
+}
+
+.release-card:focus .card-glow,
+.release-card:hover .card-glow {
+  opacity: 0.2;
+}
+
+.card-topline,
+.card-meta,
+.card-footer {
+  display: flex;
+  align-items: center;
+}
+
+.card-topline,
+.card-footer {
+  justify-content: space-between;
+}
+
+.card-copy {
+  min-height: 96px;
+  margin: 24px 0 18px;
+}
+
+.release-card h3 {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: #f1f6f4;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.card-meta {
+  gap: 18px;
+  color: #91a6a1;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.seed-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #9bd6bf;
+}
+
+.seed-count i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--mint);
+}
+
+.card-footer {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(162, 213, 198, 0.09);
+  color: #687f7a;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.fit-summary {
+  margin: 7px 0 0;
+  color: var(--certified);
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+}
+
+.details-cue {
+  color: #92aaa4;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.with-poster .release-layout {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+
+.radar-card-poster {
+  --poster-background: linear-gradient(145deg, #1e3d35, #111f1c);
+  --poster-placeholder: rgba(113, 246, 189, 0.36);
+}
+
+.with-poster .card-topline {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin: -4px 0 0 -6px;
+}
+
+.with-poster .card-topline > * {
+  margin: 4px 0 0 6px;
+}
+
+.with-poster .category-pill {
+  max-width: 100%;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+.with-poster .certified-badge {
+  padding: 5px 7px;
+  font-size: 10px;
+}
+
+.with-poster .certified-badge b { font-size: 13px; }
+.with-poster .card-copy { min-height: 0; margin: 9px 0; }
+.release-card.with-poster h3 { font-size: 20px; line-height: 1.24; overflow-wrap: break-word; }
+.with-poster .fit-summary { margin-top: 4px; }
+.with-poster .card-footer { margin-top: 8px; padding-top: 7px; }
+
+.details-cue b {
+  margin-left: 3px;
+  color: var(--mint);
+  font-size: 20px;
+}
+
+@media (max-width: 620px) {
+  .with-poster .release-layout { grid-template-columns: 76px minmax(0, 1fr); gap: 12px; }
+}
+
+@supports not (aspect-ratio: 1 / 1) {
+  .card-meta { gap: 0; }
+  .card-meta > * + * { margin-left: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
