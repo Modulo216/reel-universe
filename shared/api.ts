@@ -76,6 +76,7 @@ export type RelayStatusResponse = {
 
 export type RelayDownload = {
   id?: number
+  hashString?: string
   name?: string
   status: number
   percentDone: number
@@ -91,6 +92,10 @@ export type RelayDownload = {
   addedDate: number
   activityDate: number
 }
+
+export type RelayDownloadAction =
+  | { hashString: string; action: 'pause' | 'resume' }
+  | { hashString: string; action: 'cancel'; deletePartialFiles: boolean }
 
 export type RelayFile = {
   index: number

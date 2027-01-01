@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'v
 import type {
   ApiError,
   RelayDownload,
+  RelayDownloadAction,
   RelayDownloadsResponse,
   RelayFile,
   RelayPromotionResponse,
@@ -34,6 +35,9 @@ const completedError = ref('')
 const downloadError = ref('')
 const confirmTorrent = ref<RelayTorrent | null>(null)
 const removeConfirmTorrent = ref<RelayTorrent | null>(null)
+const cancelDownload = ref<RelayDownload | null>(null)
+const deletePartialFiles = ref(true)
+const pendingDownloadAction = ref<RelayDownloadAction | null>(null)
 const toast = ref<Toast | null>(null)
 const nowMs = ref(Date.now())
 const torrentSnapshotAtMs = ref(Date.now())
@@ -46,9 +50,11 @@ let downloadRefreshTimer: number | undefined
 let clockTimer: number | undefined
 let toastTimer: number | undefined
 let completedRequest: Promise<void> | null = null
+let downloadsRequest: Promise<void> | null = null
 
 const FAST_REFRESH_MS = 10_000
 const IDLE_REFRESH_MS = 60_000
+const CARD_ACTION_SELECTOR = '[data-relay-action]:not(:disabled), [data-download-action]:not(:disabled)'
 
 const fastDownloadRefresh = computed(() => needsFastDownloadRefresh(downloads.value))
 const refreshIntervalSeconds = computed(() => (fastDownloadRefresh.value ? FAST_REFRESH_MS : IDLE_REFRESH_MS) / 1000)
@@ -75,8 +81,8 @@ const toastTitles = {
   error: 'Relay action failed',
 }
 
-function showToast(message: string, tone: keyof typeof toastTitles = 'success') {
-  toast.value = { message, tone, title: toastTitles[tone] }
+function showToast(message: string, tone: keyof typeof toastTitles = 'success', title = toastTitles[tone]) {
+  toast.value = { message, tone, title }
   window.clearTimeout(toastTimer)
   toastTimer = window.setTimeout(() => { toast.value = null }, 5000)
 }
@@ -132,34 +138,105 @@ async function refreshCompletedAfterCurrent() {
   return loadCompleted()
 }
 
-async function loadDownloads() {
-  if (refreshingDownloads.value || signal.aborted) return
+function loadDownloads() {
+  if (downloadsRequest || signal.aborted) return downloadsRequest
   window.clearTimeout(downloadRefreshTimer)
   refreshingDownloads.value = true
-  try {
-    const data = await fetchJson<RelayDownloadsResponse>('/api/relay/downloads', { signal })
-    const nextDownloads = data.downloads
-    const nextIds = new Set(nextDownloads.map(({ id }) => id))
-    const downloadLeftQueue = downloads.value.some(({ id }) => !nextIds.has(id))
-    downloads.value = nextDownloads
-    downloadSnapshotAtMs.value = Date.parse(data.refreshedAt) || Date.now()
-    nowMs.value = Date.now()
-    downloadError.value = ''
-    if (downloadLeftQueue) void refreshCompletedAfterCurrent()
-  } catch (requestError) {
-    if (!signal.aborted) downloadError.value = requestError instanceof Error ? requestError.message : String(requestError)
-  } finally {
+  downloadsRequest = (async () => {
+    try {
+      const data = await fetchJson<RelayDownloadsResponse>('/api/relay/downloads', { signal })
+      const nextDownloads = data.downloads
+      const nextIds = new Set(nextDownloads.map(({ hashString, id }) => hashString ?? id))
+      const downloadLeftQueue = downloads.value.some(({ hashString, id }) => !nextIds.has(hashString ?? id))
+      downloads.value = nextDownloads
+      downloadSnapshotAtMs.value = Date.parse(data.refreshedAt) || Date.now()
+      nowMs.value = Date.now()
+      downloadError.value = ''
+      if (downloadLeftQueue) void refreshCompletedAfterCurrent()
+    } catch (requestError) {
+      if (!signal.aborted) downloadError.value = requestError instanceof Error ? requestError.message : String(requestError)
+    }
+  })().finally(() => {
+    downloadsRequest = null
     refreshingDownloads.value = false
     if (!signal.aborted) {
       const delay = fastDownloadRefresh.value ? FAST_REFRESH_MS : IDLE_REFRESH_MS
       downloadRefreshTimer = window.setTimeout(loadDownloads, delay)
     }
-  }
+  })
+  return downloadsRequest
 }
 
 function refreshRelay() {
   void loadDownloads()
   void loadCompleted()
+}
+
+function openDownloadCancellation(download: RelayDownload) {
+  if (!download.hashString || pendingDownloadAction.value) return
+  deletePartialFiles.value = true
+  cancelDownload.value = download
+  void nextTick(() => focusElement(document.querySelector<HTMLElement>('[data-cancel-download-keep]')))
+}
+
+function closeDownloadCancellation() {
+  if (pendingDownloadAction.value) return
+  const hash = cancelDownload.value?.hashString
+  cancelDownload.value = null
+  if (hash) void nextTick(() => focusDownloadControls(hash, 'cancel'))
+}
+
+function toggleDownload(download: RelayDownload) {
+  if (!download.hashString) return
+  void changeDownload({ hashString: download.hashString, action: download.status === 0 ? 'resume' : 'pause' })
+}
+
+function confirmDownloadCancellation() {
+  const hashString = cancelDownload.value?.hashString
+  if (hashString) void changeDownload({ hashString, action: 'cancel', deletePartialFiles: deletePartialFiles.value })
+}
+
+function focusDownloadControls(hash: string, control: 'toggle' | 'cancel') {
+  const card = document.querySelector<HTMLElement>(`[data-download-hash="${CSS.escape(hash)}"]`)
+  const button = card?.querySelector<HTMLElement>(`[data-download-action="${control}"]:not(:disabled)`)
+  focusElement(button || card || visibleElements('[data-download-card], [data-relay-card]')[0] ||
+    document.querySelector<HTMLElement>('[data-view-nav="relay"]'))
+}
+
+async function changeDownload(command: RelayDownloadAction) {
+  const csrfToken = status.value?.csrfToken
+  if (pendingDownloadAction.value || !csrfToken) return
+  const { hashString, action } = command
+  const startingFocus = document.activeElement
+  pendingDownloadAction.value = command
+  try {
+    await fetchJson('/api/relay/downloads/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify(command),
+    })
+    if (signal.aborted) return
+    const message = command.action === 'cancel'
+      ? (command.deletePartialFiles ? 'Download canceled and partial files deleted.' : 'Download canceled. Partial files kept.')
+      : action === 'pause' ? 'Download paused.' : 'Download resumed.'
+    showToast(message, 'success', 'Transmission updated')
+  } catch (requestError) {
+    if (!signal.aborted) showToast(requestError instanceof Error ? requestError.message : String(requestError), 'error')
+  } finally {
+    if (!signal.aborted) {
+      // Any poll that started before the action may still contain the previous state.
+      if (downloadsRequest) await downloadsRequest
+      await loadDownloads()
+      if (!signal.aborted) {
+        if (action === 'cancel') cancelDownload.value = null
+        pendingDownloadAction.value = null
+        await nextTick()
+        if (document.activeElement === document.body || document.activeElement === startingFocus) {
+          focusDownloadControls(hashString, action === 'cancel' ? 'cancel' : 'toggle')
+        }
+      }
+    }
+  }
 }
 
 function toggleSelection(torrentId: number | undefined, fileIndex: number) {
@@ -402,6 +479,15 @@ function moveRelayFocus(direction: Direction) {
   const modalActions = visibleElements('[data-modal-action]')
   const modalClose = visibleElements('[data-modal-close]')[0]
 
+  if (cancelDownload.value) {
+    const [checkbox, keep, confirm] = modalActions
+    if (direction === 'up') focusElement(checkbox)
+    if (direction === 'down') focusElement(keep)
+    if (direction === 'left' && current === confirm) focusElement(keep)
+    if (direction === 'right' && current === keep) focusElement(confirm)
+    return
+  }
+
   if (confirmTorrent.value || removeConfirmTorrent.value) {
     if (current === modalClose) {
       if (direction === 'down') focusElement(modalActions[0])
@@ -432,13 +518,24 @@ function moveRelayFocus(direction: Direction) {
     return
   }
 
+  if (current.matches('[data-download-action]')) {
+    const card = current.closest<HTMLElement>('[data-download-card]')
+    if (!card) return
+    const target = direction === 'left' ? 'toggle' : 'cancel'
+    if (direction === 'left' || direction === 'right') {
+      focusElement(card.querySelector<HTMLElement>(`[data-download-action="${target}"]:not(:disabled)`))
+    } else if (direction === 'up') focusElement(card)
+    else focusElement(cards[cards.indexOf(card) + 1] || card)
+    return
+  }
+
   const cardIndex = cards.findIndex((card) => card === current)
   if (cardIndex !== -1) {
     if (direction === 'up') focusElement(cardIndex === 0 ? relayNav : cards[cardIndex - 1])
     if (direction === 'down') focusElement(cards[Math.min(cards.length - 1, cardIndex + 1)])
     if (direction === 'left') focusElement(relayNav)
     if (direction === 'right') {
-      const cardAction = current.querySelector<HTMLElement>('[data-relay-action]:not(:disabled)')
+      const cardAction = current.querySelector<HTMLElement>(CARD_ACTION_SELECTOR)
       focusElement(cardAction)
     }
     return
@@ -463,24 +560,43 @@ function moveRelayFocus(direction: Direction) {
 function onKeyDown(event: KeyboardEvent) {
   const code = event.keyCode || event.which
   const isBack = code === 461 || event.key === 'Escape'
+  const current = document.activeElement
 
   if (isBack) {
     event.preventDefault()
-    if (removeConfirmTorrent.value) closeRemoveConfirmation()
+    if (cancelDownload.value) closeDownloadCancellation()
+    else if (removeConfirmTorrent.value) closeRemoveConfirmation()
     else if (confirmTorrent.value) closeConfirmation()
+    else if (current?.matches('[data-download-action]')) focusElement(current.closest<HTMLElement>('[data-download-card]'))
     else emit('navigate', 'radar')
     return
   }
 
-  if (code === 13 && document.activeElement?.matches?.('[data-modal-close]')) {
+  if (cancelDownload.value && event.key === 'Tab') {
+    event.preventDefault()
+    const controls = visibleElements('[data-cancel-download-modal] [data-modal-action]')
+    if (!controls.length) return
+    const index = controls.findIndex((control) => control === current)
+    const step = event.shiftKey ? -1 : 1
+    focusElement(controls[(index + step + controls.length) % controls.length])
+    return
+  }
+
+  if (cancelDownload.value && code === 13 && current?.matches('[data-delete-partial-files]')) {
+    event.preventDefault()
+    if (!event.repeat && !pendingDownloadAction.value) deletePartialFiles.value = !deletePartialFiles.value
+    return
+  }
+
+  if (code === 13 && current?.matches('[data-modal-close]')) {
     event.preventDefault()
     closeRemoveConfirmation()
     return
   }
 
-  if (code === 13 && document.activeElement?.matches?.('[data-relay-card]')) {
+  if (code === 13 && current?.matches('[data-relay-card], [data-download-card]')) {
     event.preventDefault()
-    const cardAction = document.activeElement.querySelector<HTMLElement>('[data-relay-action]:not(:disabled)')
+    const cardAction = current.querySelector<HTMLElement>(CARD_ACTION_SELECTOR)
     focusElement(cardAction)
     return
   }
@@ -567,10 +683,11 @@ onBeforeUnmount(() => {
         <div v-if="downloads.length" class="download-list">
           <article
             v-for="download in downloads"
-            :key="download.id"
+            :key="download.hashString || download.id"
             class="download-card reel-panel"
             :class="downloadTone(download)"
             data-download-card
+            :data-download-hash="download.hashString"
             tabindex="0"
           >
             <div class="download-icon" aria-hidden="true">
@@ -605,6 +722,23 @@ onBeforeUnmount(() => {
             <div class="download-percent">
               <strong>{{ formatProgress(download) }}</strong>
               <span>{{ formatBytes(download.remainingSize) }} left</span>
+              <div v-if="download.hashString" class="download-actions">
+                <button
+                  class="download-action reel-control"
+                  data-download-action="toggle"
+                  type="button"
+                  :disabled="!status?.csrfToken || Boolean(pendingDownloadAction)"
+                  @click="toggleDownload(download)"
+                >{{ download.status === 0 ? 'Resume' : 'Pause' }}</button>
+                <button
+                  class="download-action download-cancel-action reel-control"
+                  data-download-action="cancel"
+                  type="button"
+                  aria-label="Cancel download"
+                  :disabled="!status?.csrfToken || Boolean(pendingDownloadAction)"
+                  @click="openDownloadCancellation(download)"
+                >Cancel</button>
+              </div>
             </div>
           </article>
         </div>
@@ -753,6 +887,33 @@ onBeforeUnmount(() => {
         </template>
       </div>
     </main>
+
+    <Transition name="modal">
+      <div v-if="cancelDownload" class="modal-backdrop" @click.self="closeDownloadCancellation">
+        <section class="confirm-modal" data-cancel-download-modal role="dialog" aria-modal="true" aria-labelledby="cancel-download-title">
+          <h2 id="cancel-download-title">Cancel download?</h2>
+          <div class="modal-torrent">{{ cancelDownload.name }}</div>
+          <label class="cancel-download-option">
+            <input
+              v-model="deletePartialFiles"
+              class="reel-control"
+              data-modal-action
+              data-delete-partial-files
+              type="checkbox"
+              :disabled="Boolean(pendingDownloadAction)"
+            >
+            Delete partial files
+          </label>
+          <p v-if="deletePartialFiles" class="modal-footnote">Transmission will permanently delete this download’s files.</p>
+          <div class="modal-actions">
+            <button class="secondary-button reel-control" data-modal-action data-cancel-download-keep type="button" :disabled="Boolean(pendingDownloadAction)" @click="closeDownloadCancellation">Keep downloading</button>
+            <button class="danger-button reel-control" data-modal-action type="button" :disabled="Boolean(pendingDownloadAction)" @click="confirmDownloadCancellation">
+              {{ pendingDownloadAction ? 'Canceling…' : deletePartialFiles ? 'Cancel and delete' : 'Cancel download' }}
+            </button>
+          </div>
+        </section>
+      </div>
+    </Transition>
 
     <Transition name="modal">
       <div v-if="confirmTorrent" class="modal-backdrop" @click.self="closeConfirmation">

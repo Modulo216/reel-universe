@@ -5,6 +5,12 @@ export const torrentHashSchema = z.string().regex(/^[a-f0-9]{40}$/i)
 
 export const relayRemoveSchema = z.object({ hashString: torrentHashSchema })
 
+export const relayDownloadActionSchema = z.discriminatedUnion('action', [
+  z.object({ hashString: torrentHashSchema, action: z.literal('pause') }),
+  z.object({ hashString: torrentHashSchema, action: z.literal('resume') }),
+  z.object({ hashString: torrentHashSchema, action: z.literal('cancel'), deletePartialFiles: z.boolean() }),
+])
+
 export const relayPromoteSchema = z.object({
   torrentId: z.int().positive(),
   fileIndexes: z.array(z.int().nonnegative()).min(1),

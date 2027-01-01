@@ -546,6 +546,34 @@ main {
   font-weight: 700;
 }
 
+.download-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.download-action {
+  --interaction-rgb: var(--download-rgb);
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid rgba(var(--download-rgb), 0.28);
+  border-radius: 10px;
+  color: var(--download-accent);
+  background: rgba(var(--download-rgb), 0.08);
+  font-size: 13px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.download-action + .download-action { margin-left: 8px; }
+.download-action:disabled { opacity: 0.5; cursor: default; }
+.download-cancel-action { color: #ffc0cc; }
+
+.tv-view .download-action {
+  min-height: 46px;
+  font-size: 16px;
+}
+
 .library-section {
   padding-bottom: 40px;
 }
@@ -1299,6 +1327,27 @@ main {
   margin-top: 25px;
 }
 
+.cancel-download-option {
+  display: flex;
+  align-items: center;
+  margin-top: 16px;
+  color: var(--muted-bright);
+  cursor: pointer;
+}
+
+.cancel-download-option input {
+  width: 20px;
+  height: 20px;
+  margin: 0 10px 0 0;
+  accent-color: var(--amber);
+  cursor: pointer;
+}
+
+.tv-view [data-cancel-download-modal] .modal-actions button {
+  min-height: 48px;
+  font-size: 16px;
+}
+
 .secondary-button {
   min-height: 43px;
   padding: 0 17px;
@@ -1538,11 +1587,14 @@ main {
 
   .download-percent {
     display: flex;
+    flex-wrap: wrap;
     width: 100%;
     align-items: baseline;
     justify-content: space-between;
     text-align: left;
   }
+
+  .download-actions { width: 100%; }
 
   .library-heading {
     display: block;

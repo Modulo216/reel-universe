@@ -6,7 +6,7 @@ import { transmissionRpc } from './transmission.ts'
 import { TRANSMISSION_ACTIVITY_FIELDS } from './transmission-diagnostics.ts'
 
 const RELAY_DOWNLOAD_FIELDS = [
-  ...TRANSMISSION_ACTIVITY_FIELDS, 'name', 'percentDone', 'totalSize', 'eta', 'leftUntilDone',
+  ...TRANSMISSION_ACTIVITY_FIELDS, 'hashString', 'name', 'percentDone', 'totalSize', 'eta', 'leftUntilDone',
   'isStalled', 'error', 'errorString', 'addedDate', 'activityDate',
 ] as const
 
@@ -138,6 +138,7 @@ export function mapActiveDownload(torrent: TransmissionTorrent): RelayDownload {
 
   return {
     id: torrent.id,
+    hashString: torrent.hashString?.toLowerCase(),
     name: torrent.name,
     status: Number(torrent.status) || 0,
     percentDone,
@@ -180,7 +181,6 @@ export async function readRelayTorrents(ids: readonly (number | string)[] | unde
 }: RelayTorrentOptions) {
   const fields = [
     ...RELAY_DOWNLOAD_FIELDS,
-    'hashString',
     'downloadDir',
     'files',
     'fileStats',
