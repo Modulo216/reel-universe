@@ -4,9 +4,9 @@ import type { ApiError, RadarFeedResponse, RadarHandoffResponse, RadarLibraryMat
 import tmdbLogo from '../../assets/tmdb-logo.svg'
 import PlaybackDestinationPicker from '../components/PlaybackDestinationPicker.vue'
 import RadarReleaseCard from '../components/RadarReleaseCard.vue'
+import RadarReleaseDetailsDialog from '../components/RadarReleaseDetailsDialog.vue'
 import ReelAbout from '../components/ReelAbout.vue'
 import ReelToast from '../components/ReelToast.vue'
-import ReelVerifiedSeal from '../components/ReelVerifiedSeal.vue'
 import RefreshButton from '../components/RefreshButton.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
 import { requestPlexPlayback } from '../plex-playback.ts'
@@ -20,7 +20,6 @@ type WarningMatch = Omit<LibraryMatch, 'id'> & { id?: string }
 const emit = defineEmits<{ navigate: [view: ViewName] }>()
 
 const AUTO_REFRESH_MS = 5 * 60 * 1000
-const isTv = document.documentElement.classList.contains('tv-view')
 
 const items = ref<RadarRelease[]>([])
 const posterArtEnabled = ref(false)
@@ -686,14 +685,14 @@ onBeforeUnmount(() => {
 
     <div v-if="searchWarning || selectedItem" v-show="!destinationChoice" class="modal-backdrop" role="presentation" @click.self="closeModal">
       <section
+        v-if="libraryMatches.length || warningMatches.length"
         class="detail-modal"
         :class="selectedItem?.avFit ? `certified-rank-${selectedItem.avFit.rank}` : null"
         role="dialog"
         aria-modal="true"
         aria-labelledby="detail-title"
       >
-        <ReelVerifiedSeal v-if="selectedItem?.avFit && !libraryMatches.length && !warningMatches.length" class="certified-watermark" certified />
-        <div v-if="libraryMatches.length || warningMatches.length" class="detail-content library-warning" :class="{ 'search-warning': searchWarning }">
+        <div class="detail-content library-warning" :class="{ 'search-warning': searchWarning }">
           <h2 id="detail-title">Possible duplicate</h2>
           <p v-if="searchWarning">Files in your movie library match “{{ activeQuery }}”.</p>
           <p v-else>These titles in your movie library look similar to this release.</p>
@@ -726,55 +725,14 @@ onBeforeUnmount(() => {
             <button class="transmission-button reel-control" data-library-confirm type="button" :disabled="addingToTransmission" @click="addToTransmission(true)">Add anyway</button>
           </div>
         </div>
-        <div v-else-if="selectedItem" class="detail-content">
-          <div class="detail-topline">
-            <div class="detail-tags">
-              <span class="category-pill">{{ selectedItem.category }}</span>
-              <span v-if="selectedItem.avFit" class="certified-badge">
-                REEL CERTIFIED <b>#{{ selectedItem.avFit.rank }}</b>
-              </span>
-            </div>
-            <button class="detail-close reel-control" data-focusable type="button" aria-label="Close details" @click="closeDetails">×</button>
-          </div>
-          <p class="section-kicker">RELEASE DETAILS</p>
-          <h2 id="detail-title">{{ selectedItem.title }}</h2>
-          <div class="detail-stats">
-            <div><span>SIZE</span><strong>{{ selectedItem.size }}</strong></div>
-            <div><span>SEEDERS</span><strong class="positive">{{ selectedItem.seeders }}</strong></div>
-            <div><span>LEECHERS</span><strong>{{ selectedItem.leechers }}</strong></div>
-            <div><span>ADDED</span><strong>{{ selectedItem.publishedLabel }}</strong></div>
-          </div>
-          <a
-            v-if="!isTv && selectedItem.iptorrentsUrl"
-            class="iptorrents-link"
-            :href="selectedItem.iptorrentsUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="View on IPTorrents (opens in a new tab)"
-          >
-            View on IPTorrents <span aria-hidden="true">↗</span>
-          </a>
-          <div class="transmission-handoff">
-            <div class="handoff-copy">
-              <span class="handoff-icon" aria-hidden="true">↓</span>
-              <div>
-                <strong>Ready to download</strong>
-                <p>Add this release to Transmission.</p>
-              </div>
-            </div>
-            <button
-              class="transmission-button reel-control"
-              data-focusable
-              type="button"
-              :disabled="addingToTransmission"
-              @click="addToTransmission()"
-            >
-              {{ addingToTransmission ? 'Checking library…' : 'Add to Transmission' }}
-              <span aria-hidden="true">↗</span>
-            </button>
-          </div>
-        </div>
       </section>
+      <RadarReleaseDetailsDialog
+        v-else-if="selectedItem"
+        :item="selectedItem"
+        :adding="addingToTransmission"
+        @close="closeDetails"
+        @add="addToTransmission()"
+      />
     </div>
 
     <PlaybackDestinationPicker
@@ -789,4 +747,5 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped src="../styles/radar-release.css"></style>
+<style scoped src="../styles/radar-dialog.css"></style>
 <style scoped src="../styles/radar.css"></style>

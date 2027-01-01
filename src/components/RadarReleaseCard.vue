@@ -52,4 +52,5 @@ const emit = defineEmits<{ open: [] }>()
 </template>
 
 <style scoped src="../styles/radar-release.css"></style>
+<style scoped src="../styles/radar-release-badges.css"></style>
 <style scoped src="../styles/radar-release-card.css"></style>

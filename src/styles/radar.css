@@ -110,8 +110,7 @@ button {
 .topbar-status,
 .search-form,
 .feed-title-row,
-.refresh-status,
-.detail-topline {
+.refresh-status {
   display: flex;
   align-items: center;
 }
@@ -483,189 +482,6 @@ small.eyebrow {
   backdrop-filter: blur(14px);
 }
 
-.detail-modal {
-  position: relative;
-  display: block;
-  width: 92vw;
-  max-width: 1180px;
-  overflow: hidden;
-  border: 1px solid rgba(113, 246, 189, 0.24);
-  border-radius: 28px;
-  background: #0b1c19;
-  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.55), 0 0 80px rgba(66, 214, 160, 0.08);
-}
-
-.detail-content {
-  position: relative;
-  z-index: 1;
-  padding: 52px 60px;
-}
-
-.detail-modal :deep(.certified-watermark) {
-  z-index: 0;
-  top: 51%;
-  right: 8%;
-  width: 44%;
-  height: auto;
-  opacity: 0.19;
-}
-
-.detail-modal :deep(.certified-watermark svg) {
-  height: auto;
-}
-
-.detail-topline {
-  justify-content: space-between;
-  margin-bottom: 54px;
-}
-
-.detail-tags {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.detail-close {
-  display: grid;
-  width: 58px;
-  height: 58px;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  color: #b6c8c3;
-  font-size: 36px;
-  line-height: 1;
-  background: rgba(255, 255, 255, 0.025);
-}
-
-.detail-content h2 {
-  margin: 7px 0 34px;
-  font-size: 44px;
-  line-height: 1.18;
-  letter-spacing: -0.045em;
-}
-
-.detail-stats {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 13px;
-}
-
-.detail-stats > div {
-  padding: 22px;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  background: rgba(255, 255, 255, 0.02);
-}
-
-.detail-stats span {
-  display: block;
-  margin-bottom: 6px;
-  color: #708983;
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-}
-
-.detail-stats strong {
-  font-size: 22px;
-}
-
-.detail-stats .positive {
-  color: var(--mint);
-}
-
-.iptorrents-link {
-  display: inline-flex;
-  min-height: 32px;
-  align-items: center;
-  gap: 6px;
-  margin-top: 14px;
-  color: var(--mint);
-  font-weight: 700;
-  text-underline-offset: 3px;
-}
-
-.transmission-handoff {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  margin-top: 22px;
-  padding: 20px 22px;
-  border: 1px solid rgba(113, 246, 189, 0.19);
-  border-radius: 14px;
-  color: #91a9a3;
-  background: rgba(113, 246, 189, 0.035);
-}
-
-.handoff-copy {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 15px;
-}
-
-.handoff-icon {
-  display: grid;
-  width: 46px;
-  height: 46px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 12px;
-  color: #082017;
-  font-size: 24px;
-  font-weight: 900;
-  background: var(--mint);
-  box-shadow: 0 0 22px rgba(113, 246, 189, 0.18);
-}
-
-.handoff-copy strong,
-.handoff-copy p {
-  display: block;
-  margin: 0;
-}
-
-.handoff-copy strong {
-  color: #e9f6f2;
-  font-size: 19px;
-}
-
-.handoff-copy p {
-  margin-top: 4px;
-  font-size: 17px;
-}
-
-.transmission-button {
-  display: inline-flex;
-  min-width: 244px;
-  min-height: 58px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 0 24px;
-  border: 0;
-  border-radius: 13px;
-  color: #061710;
-  background: linear-gradient(100deg, var(--mint), #a6f6d3);
-  box-shadow: 0 14px 32px rgba(58, 206, 151, 0.18);
-  font-size: 18px;
-  font-weight: 850;
-  cursor: pointer;
-}
-
-.transmission-button span {
-  font-size: 23px;
-}
-
-.transmission-button:disabled {
-  color: #71847f;
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow: none;
-  cursor: default;
-}
-
 .library-warning {
   max-height: 85vh;
   overflow: auto;
@@ -773,8 +589,6 @@ small.eyebrow {
   .search-hero { grid-template-columns: 1fr; gap: 22px; }
   .release-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .release-grid.poster-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .transmission-handoff { align-items: stretch; flex-direction: column; }
-  .transmission-button { width: 100%; }
 }
 
 @media (max-width: 620px) {
@@ -784,7 +598,6 @@ small.eyebrow {
   .radar-mark { width: 42px; height: 42px; flex: 0 0 42px; margin-right: 9px; }
   .topbar-status time { font-size: 16px; }
   .release-grid.poster-grid { grid-template-columns: minmax(0, 1fr); }
-  .detail-modal :deep(.certified-watermark) { width: 57%; }
   .search-warning { padding: 24px; }
   .search-match-row .search-match-play { margin-left: 10px; padding: 0 10px; font-size: 15px; }
 }
