@@ -15,9 +15,11 @@ import type {
 import ReelAbout from '../components/ReelAbout.vue'
 import ReelToast from '../components/ReelToast.vue'
 import RefreshButton from '../components/RefreshButton.vue'
+import RelayCancelDownloadDialog from '../components/RelayCancelDownloadDialog.vue'
+import RelayDownloadCard from '../components/RelayDownloadCard.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
 import { formatBytes, formatDuration } from '../display-formats.ts'
-import { needsFastDownloadRefresh, normalizedDownloadPercent } from '../relay-downloads.ts'
+import { needsFastDownloadRefresh } from '../relay-downloads.ts'
 import type { Toast } from '../ui-types.ts'
 import { arrowDirections, headerNavigationSelector, moveHeaderFocus } from '../view-navigation.ts'
 import type { Direction, ViewName } from '../view-navigation.ts'
@@ -366,56 +368,6 @@ function formatRatio(ratio?: number) {
   return Number.isFinite(value) && value >= 0 ? value.toFixed(2) : '—'
 }
 
-function downloadProgress(download: RelayDownload) {
-  return normalizedDownloadPercent(download.percentDone)
-}
-
-function formatProgress(download: RelayDownload) {
-  const value = Math.round(downloadProgress(download) * 10) / 10
-  return Number.isInteger(value) ? `${value}%` : `${value.toFixed(1)}%`
-}
-
-function liveDownloadEta(download: RelayDownload) {
-  if (download.etaSeconds === null || !Number.isFinite(download.etaSeconds)) return null
-  const elapsed = download.status === 4
-    ? Math.max(0, Math.floor((nowMs.value - downloadSnapshotAtMs.value) / 1000))
-    : 0
-  return Math.max(0, download.etaSeconds - elapsed)
-}
-
-function downloadStatusLabel(download: RelayDownload) {
-  if (download.errorCode || download.error) return 'Needs attention'
-  if (download.status === 0) return 'Paused'
-  if (download.status === 1) return 'Verify queued'
-  if (download.status === 2) return 'Checking'
-  if (download.status === 3) return 'Queued'
-  if (download.status === 4 && download.isStalled) return 'Waiting for peers'
-  if (download.status === 4) return 'Downloading'
-  return 'Preparing'
-}
-
-function downloadTone(download: RelayDownload) {
-  if (download.errorCode || download.error) return 'download-error'
-  if (download.status === 0) return 'download-paused'
-  if ([1, 2].includes(download.status)) return 'download-checking'
-  if (download.status === 3) return 'download-queued'
-  return 'download-active'
-}
-
-function downloadEtaLabel(download: RelayDownload) {
-  if (download.errorCode || download.error) return download.error || 'Transmission needs attention'
-  if (download.status === 0) return 'Paused'
-  if (download.status === 3) return 'Waiting in queue'
-  if ([1, 2].includes(download.status)) return 'Checking local data'
-  if (download.isStalled && !download.rateDownload) return 'Waiting for peers'
-  const eta = liveDownloadEta(download)
-  return eta === null ? 'Calculating ETA' : `${formatDuration(eta)} left`
-}
-
-function formatDownloadRate(rate: number) {
-  return `${formatBytes(rate)}/s`
-}
-
 function relayStatusLabel(torrent: RelayTorrent) {
   if (torrent.promotionState === 'promoted') {
     return torrent.plexSyncState === 'indexed'
@@ -681,66 +633,16 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-if="downloads.length" class="download-list">
-          <article
+          <RelayDownloadCard
             v-for="download in downloads"
             :key="download.hashString || download.id"
-            class="download-card reel-panel"
-            :class="downloadTone(download)"
-            data-download-card
-            :data-download-hash="download.hashString"
-            tabindex="0"
-          >
-            <div class="download-icon" aria-hidden="true">
-              <svg viewBox="0 0 32 32"><path d="M16 5v17m-7-7 7 7 7-7M7 27h18" /></svg>
-            </div>
-
-            <div class="download-copy">
-              <div class="download-topline">
-                <span class="download-state">{{ downloadStatusLabel(download) }}</span>
-                <span>{{ download.peersConnected }} peer{{ download.peersConnected === 1 ? '' : 's' }}</span>
-              </div>
-              <h3>{{ download.name }}</h3>
-              <p class="download-meta">
-                <span>{{ formatBytes(download.downloadedSize) }} of {{ formatBytes(download.totalSize) }}</span>
-                <b>•</b>
-                <span>{{ formatDownloadRate(download.rateDownload) }}</span>
-                <b>•</b>
-                <span>{{ downloadEtaLabel(download) }}</span>
-              </p>
-              <div
-                class="download-progress"
-                role="progressbar"
-                :aria-label="`${download.name} download progress`"
-                aria-valuemin="0"
-                aria-valuemax="100"
-                :aria-valuenow="Math.round(downloadProgress(download))"
-              >
-                <span :style="{ width: `${downloadProgress(download)}%` }"></span>
-              </div>
-            </div>
-
-            <div class="download-percent">
-              <strong>{{ formatProgress(download) }}</strong>
-              <span>{{ formatBytes(download.remainingSize) }} left</span>
-              <div v-if="download.hashString" class="download-actions">
-                <button
-                  class="download-action reel-control"
-                  data-download-action="toggle"
-                  type="button"
-                  :disabled="!status?.csrfToken || Boolean(pendingDownloadAction)"
-                  @click="toggleDownload(download)"
-                >{{ download.status === 0 ? 'Resume' : 'Pause' }}</button>
-                <button
-                  class="download-action download-cancel-action reel-control"
-                  data-download-action="cancel"
-                  type="button"
-                  aria-label="Cancel download"
-                  :disabled="!status?.csrfToken || Boolean(pendingDownloadAction)"
-                  @click="openDownloadCancellation(download)"
-                >Cancel</button>
-              </div>
-            </div>
-          </article>
+            :download="download"
+            :now-ms="nowMs"
+            :snapshot-at-ms="downloadSnapshotAtMs"
+            :actions-disabled="!status?.csrfToken || Boolean(pendingDownloadAction)"
+            @toggle="toggleDownload(download)"
+            @cancel="openDownloadCancellation(download)"
+          />
         </div>
       </section>
 
@@ -888,32 +790,13 @@ onBeforeUnmount(() => {
       </div>
     </main>
 
-    <Transition name="modal">
-      <div v-if="cancelDownload" class="modal-backdrop" @click.self="closeDownloadCancellation">
-        <section class="confirm-modal" data-cancel-download-modal role="dialog" aria-modal="true" aria-labelledby="cancel-download-title">
-          <h2 id="cancel-download-title">Cancel download?</h2>
-          <div class="modal-torrent">{{ cancelDownload.name }}</div>
-          <label class="cancel-download-option">
-            <input
-              v-model="deletePartialFiles"
-              class="reel-control"
-              data-modal-action
-              data-delete-partial-files
-              type="checkbox"
-              :disabled="Boolean(pendingDownloadAction)"
-            >
-            Delete partial files
-          </label>
-          <p v-if="deletePartialFiles" class="modal-footnote">Transmission will permanently delete this download’s files.</p>
-          <div class="modal-actions">
-            <button class="secondary-button reel-control" data-modal-action data-cancel-download-keep type="button" :disabled="Boolean(pendingDownloadAction)" @click="closeDownloadCancellation">Keep downloading</button>
-            <button class="danger-button reel-control" data-modal-action type="button" :disabled="Boolean(pendingDownloadAction)" @click="confirmDownloadCancellation">
-              {{ pendingDownloadAction ? 'Canceling…' : deletePartialFiles ? 'Cancel and delete' : 'Cancel download' }}
-            </button>
-          </div>
-        </section>
-      </div>
-    </Transition>
+    <RelayCancelDownloadDialog
+      v-model:delete-partial-files="deletePartialFiles"
+      :download="cancelDownload"
+      :pending="Boolean(pendingDownloadAction)"
+      @close="closeDownloadCancellation"
+      @confirm="confirmDownloadCancellation"
+    />
 
     <Transition name="modal">
       <div v-if="confirmTorrent" class="modal-backdrop" @click.self="closeConfirmation">
@@ -962,4 +845,5 @@ onBeforeUnmount(() => {
   </div>
 </template>
 
+<style scoped src="../styles/relay-dialog.css"></style>
 <style scoped src="../styles/relay.css"></style>
