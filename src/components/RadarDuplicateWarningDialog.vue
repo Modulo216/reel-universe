@@ -29,6 +29,7 @@ const isSearch = computed(() => props.searchQuery !== null)
     role="dialog"
     aria-modal="true"
     aria-labelledby="detail-title"
+    tabindex="-1"
   >
     <div class="detail-content library-warning" :class="{ 'search-warning': isSearch }">
       <h2 id="detail-title">Possible duplicate</h2>

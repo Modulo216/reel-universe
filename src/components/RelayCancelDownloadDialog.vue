@@ -13,7 +13,7 @@ const deletePartialFiles = defineModel<boolean>('deletePartialFiles', { required
 <template>
   <Transition name="modal">
     <div v-if="download" class="modal-backdrop" @click.self="emit('close')">
-      <section class="confirm-modal" data-cancel-download-modal role="dialog" aria-modal="true" aria-labelledby="cancel-download-title">
+      <section class="confirm-modal" data-cancel-download-modal role="dialog" aria-modal="true" aria-labelledby="cancel-download-title" tabindex="-1">
         <h2 id="cancel-download-title">Cancel download?</h2>
         <div class="modal-torrent">{{ download.name }}</div>
         <label class="cancel-download-option">

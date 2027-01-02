@@ -15,6 +15,7 @@ const isTv = document.documentElement.classList.contains('tv-view')
     role="dialog"
     aria-modal="true"
     aria-labelledby="detail-title"
+    tabindex="-1"
   >
     <ReelVerifiedSeal v-if="item.avFit" class="certified-watermark" certified />
     <div class="detail-content">
