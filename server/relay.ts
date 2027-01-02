@@ -372,15 +372,13 @@ export async function handleRelayApi(request: IncomingMessage, response: ServerR
       verifyMutationRequest(request, CSRF_TOKEN, 'Refresh the page and try again.')
       const body = relayPromoteSchema.safeParse(await readJsonBody(request, RELAY_BODY_LIMIT))
       if (!body.success) {
-        const invalidSelection = body.error.issues.some(({ path, code }) => (
-          path[0] === 'fileIndexes' && (path.length > 1 || code === 'too_small')
-        ))
+        const invalidHash = body.error.issues.some(({ path }) => path[0] === 'hashString')
         return sendJson(response, 400, {
-          error: invalidSelection ? 'Select at least one video file.' : 'torrentId and fileIndexes are required.',
+          error: invalidHash ? INVALID_HASH : 'Select at least one video file.',
         })
       }
-      const result = await promoteSelectedFiles(body.data.torrentId, body.data.fileIndexes, {
-        getMount: getMountState, getTorrents: getRelayTorrents, invalidatePlexCache,
+      const result = await promoteSelectedFiles(body.data.hashString, body.data.fileIndexes, {
+        getMount: getMountState, invalidatePlexCache,
       })
       return sendJson(response, result.failed ? 207 : 200, result)
     }

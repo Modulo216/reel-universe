@@ -12,7 +12,7 @@ export const relayDownloadActionSchema = z.discriminatedUnion('action', [
 ])
 
 export const relayPromoteSchema = z.object({
-  torrentId: z.int().positive(),
+  hashString: torrentHashSchema,
   fileIndexes: z.array(z.int().nonnegative()).min(1),
 })
 

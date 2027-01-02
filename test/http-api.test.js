@@ -112,8 +112,10 @@ test('validates each mutation before local work, then serves the public response
     ['/api/relay/remove', { hashString: 7 }],
     ['/api/relay/downloads/action', { hashString: 7, action: 'pause' }],
     ['/api/relay/downloads/action', { hashString: downloadHash, action: 'cancel' }],
-    ['/api/relay/promote', { torrentId: 7, fileIndexes: [0, '1'] }],
-    ['/api/relay/promote', { torrentId: 7, fileIndexes: [] }],
+    ['/api/relay/promote', { torrentId: 7, fileIndexes: [0] }],
+    ['/api/relay/promote', { hashString: 7, fileIndexes: [0] }],
+    ['/api/relay/promote', { hashString, fileIndexes: [0, '1'] }],
+    ['/api/relay/promote', { hashString, fileIndexes: [] }],
     ['/api/library/play', { id: `${hashString}:0`, tvId: '192.0.2.50' }],
     ['/api/library/play', { id: 'invalid' }],
     ['/api/radar/transmission', { itemId, allowLibraryDuplicate: 'true' }],
@@ -138,7 +140,8 @@ test('validates each mutation before local work, then serves the public response
   assert.deepEqual(await post('/api/library/play', JSON.stringify({ id: `${hashString}:0` })), {
     status: 200, data: { status: 'choose-destination', browserUrl, tvs: [{ id: 'den', label: 'den' }] },
   })
-  assert.equal((await post('/api/relay/promote', JSON.stringify({ torrentId: 7, fileIndexes: [0] }))).status, 207)
+  assert.equal((await post('/api/relay/promote', JSON.stringify({ hashString, fileIndexes: [0] }))).status, 207)
+  assert.deepEqual(vi.mocked(promoteSelectedFiles).mock.lastCall.slice(0, 2), [hashString, [0]])
   assert.equal((await post('/api/radar/transmission', JSON.stringify({ itemId, allowLibraryDuplicate: true }))).data.status, 'added')
   assert.equal((await post('/api/relay/remove', JSON.stringify({ hashString: hashString.toUpperCase() }))).data.deletedLocalData, true)
   assert.deepEqual(vi.mocked(transmissionRpc).mock.calls.at(-1), [
