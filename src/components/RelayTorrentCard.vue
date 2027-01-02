@@ -104,7 +104,7 @@ function fileStateLabel(file: RelayFile) {
         data-relay-action
         class="file-row reel-control"
         :class="[`file-${file.state}`, { selected: isFileSelected(file.index) }]"
-        :disabled="file.state !== 'ready' || torrent.id === undefined"
+        :disabled="file.state !== 'ready' || !torrent.hashString"
         :aria-pressed="file.state === 'ready' ? isFileSelected(file.index) : undefined"
         @click="emit('toggle-file', file.index)"
       >

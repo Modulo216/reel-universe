@@ -94,7 +94,7 @@ function analyzeTorrent(torrent: TransmissionTorrent, inspected: InspectedFile[]
 
   return {
     id: torrent.id,
-    hashString: torrent.hashString,
+    hashString: torrent.hashString?.toLowerCase(),
     name: torrent.name,
     percentDone: torrent.percentDone,
     status: torrent.status,

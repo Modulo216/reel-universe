@@ -139,7 +139,7 @@ export type RelayTorrent = {
 export type RelayDownloadsResponse = { downloads: RelayDownload[]; refreshedAt: string }
 export type RelayTorrentsResponse = RelayDownloadsResponse & { torrents: RelayTorrent[] }
 export type PromotionResult = { index: number; name?: string; state: 'promoted' | 'skipped' | 'error'; message: string }
-export type RelayPromotionResponse = { torrentId: number; promoted: number; failed: number; results: PromotionResult[] }
+export type RelayPromotionResponse = { torrentId?: number; promoted: number; failed: number; results: PromotionResult[] }
 export type RelayRemovalResponse = { torrentId?: number; name?: string; removed: true; deletedLocalData: true }
 
 export type LibraryItem = {

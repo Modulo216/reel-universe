@@ -34,7 +34,7 @@ const promoting = ref(false)
 const removing = ref(false)
 const completedError = ref('')
 const downloadError = ref('')
-const confirmTorrent = ref<RelayTorrent | null>(null)
+const confirmTorrent = ref<{ hashString: string; fileIndexes: number[]; name?: string } | null>(null)
 const removeConfirmTorrent = ref<RelayTorrent | null>(null)
 const cancelDownload = ref<RelayDownload | null>(null)
 const deletePartialFiles = ref(true)
@@ -43,7 +43,7 @@ const toast = ref<Toast | null>(null)
 const nowMs = ref(Date.now())
 const torrentSnapshotAtMs = ref(Date.now())
 const downloadSnapshotAtMs = ref(Date.now())
-const selections = reactive<Partial<Record<number, Set<number>>>>({})
+const selections = reactive(new Map<string, Set<number>>())
 const refreshController = new AbortController()
 const { signal } = refreshController
 let completedRefreshTimer: number | undefined
@@ -99,11 +99,17 @@ async function fetchJson<T>(url: string, options: RequestInit): Promise<T> {
 }
 
 function syncSelections() {
+  const currentHashes = new Set<string>()
   for (const torrent of torrents.value) {
-    if (torrent.id === undefined) continue
+    const { hashString } = torrent
+    if (!hashString) continue
+    currentHashes.add(hashString)
     const readyIndexes = new Set(torrent.files.filter((file) => file.state === 'ready').map((file) => file.index))
-    const current = selections[torrent.id]
-    selections[torrent.id] = current ? new Set([...current].filter((index) => readyIndexes.has(index))) : readyIndexes
+    const current = selections.get(hashString)
+    selections.set(hashString, current ? new Set([...current].filter((index) => readyIndexes.has(index))) : readyIndexes)
+  }
+  for (const hashString of selections.keys()) {
+    if (!currentHashes.has(hashString)) selections.delete(hashString)
   }
 }
 
@@ -240,21 +246,20 @@ async function changeDownload(command: RelayDownloadAction) {
   }
 }
 
-function toggleSelection(torrentId: number | undefined, fileIndex: number) {
-  if (torrentId === undefined) return
-  const current = new Set(selections[torrentId] || [])
+function toggleSelection(hashString: string | undefined, fileIndex: number) {
+  if (!hashString) return
+  const current = new Set(selections.get(hashString))
   if (current.has(fileIndex)) current.delete(fileIndex)
   else current.add(fileIndex)
-  selections[torrentId] = current
-}
-
-function selectedIndexes(torrentId: number | undefined) {
-  return torrentId === undefined ? [] : [...(selections[torrentId] || [])]
+  selections.set(hashString, current)
 }
 
 function openConfirmation(torrent: RelayTorrent) {
-  if (!selectedIndexes(torrent.id).length) return
-  confirmTorrent.value = torrent
+  const { hashString, name } = torrent
+  if (!hashString) return
+  const fileIndexes = [...(selections.get(hashString) || [])]
+  if (!fileIndexes.length) return
+  confirmTorrent.value = { hashString, fileIndexes, name }
   nextTick(() => focusElement(document.querySelector<HTMLElement>('[data-modal-action="cancel"]')))
 }
 
@@ -266,7 +271,7 @@ function closeConfirmation() {
 async function promoteTorrent() {
   const torrent = confirmTorrent.value
   const csrfToken = status.value?.csrfToken
-  if (torrent?.id === undefined || !csrfToken) return
+  if (!torrent || !csrfToken || promoting.value) return
   promoting.value = true
   try {
     const result = await fetchJson<RelayPromotionResponse>('/api/relay/promote', {
@@ -275,7 +280,7 @@ async function promoteTorrent() {
         'Content-Type': 'application/json',
         'X-CSRF-Token': csrfToken,
       },
-      body: JSON.stringify({ torrentId: torrent.id, fileIndexes: selectedIndexes(torrent.id) }),
+      body: JSON.stringify({ hashString: torrent.hashString, fileIndexes: torrent.fileIndexes }),
     })
     confirmTorrent.value = null
     if (result.failed) showToast(`${result.promoted} promoted, ${result.failed} need attention.`, 'warning')
@@ -325,8 +330,7 @@ async function removeTorrentData() {
     })
     const preservedMovies = torrent.promotedCount > 0
     removeConfirmTorrent.value = null
-    const currentTorrent = torrents.value.find(({ hashString }) => hashString === torrent.hashString)
-    if (currentTorrent?.id !== undefined) delete selections[currentTorrent.id]
+    selections.delete(torrent.hashString)
     await refreshCompletedAfterCurrent()
     showToast(
       preservedMovies
@@ -634,12 +638,12 @@ onBeforeUnmount(() => {
             <div v-if="section.torrents.length" class="torrent-list">
               <RelayTorrentCard
                 v-for="torrent in section.torrents"
-                :key="torrent.id"
+                :key="torrent.hashString || torrent.id"
                 :torrent="torrent"
-                :selected-file-indexes="torrent.id === undefined ? undefined : selections[torrent.id]"
+                :selected-file-indexes="torrent.hashString ? selections.get(torrent.hashString) : undefined"
                 :now-ms="nowMs"
                 :snapshot-at-ms="torrentSnapshotAtMs"
-                @toggle-file="toggleSelection(torrent.id, $event)"
+                @toggle-file="toggleSelection(torrent.hashString, $event)"
                 @promote="openConfirmation(torrent)"
                 @remove="openRemoveConfirmation(torrent)"
               />
@@ -669,7 +673,7 @@ onBeforeUnmount(() => {
           <div class="modal-icon">↗</div>
           <p class="section-kicker">Final check</p>
           <h2 id="confirm-title">Promote selected files?</h2>
-          <p class="modal-description">This will hard-link <strong>{{ selectedIndexes(confirmTorrent.id).length }}</strong> selected video{{ selectedIndexes(confirmTorrent.id).length === 1 ? '' : 's' }} from:</p>
+          <p class="modal-description">This will hard-link <strong>{{ confirmTorrent.fileIndexes.length }}</strong> selected video{{ confirmTorrent.fileIndexes.length === 1 ? '' : 's' }} from:</p>
           <div class="modal-torrent">{{ confirmTorrent.name }}</div>
           <p class="modal-footnote">The torrent files stay exactly where they are, so Transmission can continue seeding.</p>
           <div class="modal-actions">
