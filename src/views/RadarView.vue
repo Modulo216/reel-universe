@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
-import type { ApiError, RadarFeedResponse, RadarHandoffResponse, RadarLibraryMatchesResponse, RadarRelease } from '../../shared/api.ts'
+import type { ApiError, RadarHandoffResponse, RadarLibraryMatchesResponse, RadarRelease } from '../../shared/api.ts'
 import tmdbLogo from '../../assets/tmdb-logo.svg'
 import PlaybackDestinationPicker from '../components/PlaybackDestinationPicker.vue'
 import RadarDuplicateWarningDialog from '../components/RadarDuplicateWarningDialog.vue'
@@ -11,6 +11,7 @@ import ReelToast from '../components/ReelToast.vue'
 import RefreshButton from '../components/RefreshButton.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
 import { requestPlexPlayback } from '../plex-playback.ts'
+import { createRadarRequests } from '../radar-requests.ts'
 import type { PlaybackDestination, Toast, ToastTone } from '../ui-types.ts'
 import { arrowDirections, canFocus, handleDialogTab, headerNavigationSelector, keepFocusInDialog, moveHeaderFocus } from '../view-navigation.ts'
 import type { Direction, ViewName } from '../view-navigation.ts'
@@ -39,11 +40,11 @@ const addingToTransmission = ref(false)
 const playingMatchId = ref('')
 const destinationChoice = ref<PlaybackDestination | null>(null)
 const toast = ref<Toast | null>(null)
+const requests = createRadarRequests()
 
 let destinationTrigger: HTMLElement | null = null
 let detailsTrigger: HTMLElement | null = null
 let searchWarningTrigger: HTMLElement | null = null
-let requestController: AbortController | undefined
 let refreshTimer: number | undefined
 let clockTimer: number | undefined
 let toastTimer: number | undefined
@@ -85,25 +86,15 @@ function scheduleRecommendedRefresh() {
 
 async function loadFeed({ query = activeQuery.value, silent = false } = {}) {
   window.clearTimeout(refreshTimer)
-  requestController?.abort()
-  requestController = new AbortController()
-  const { signal } = requestController
 
   refreshing.value = silent
   loading.value = !silent
   error.value = ''
 
+  const { signal, result } = requests.loadFeed(query)
   try {
-    const params = new URLSearchParams()
-    if (query) params.set('q', query)
-    const suffix = query ? `?${params}` : ''
-    const response = await fetch(`/api/feed${suffix}`, {
-      headers: { Accept: 'application/json' },
-      signal,
-    })
-    const payload: Partial<RadarFeedResponse & ApiError> = await response.json().catch(() => ({}))
+    const payload = await result
     if (signal.aborted) return
-    if (!response.ok) throw new Error(payload.error || 'Reel Radar could not load the feed.')
 
     items.value = payload.items || []
     posterArtEnabled.value = payload.posterArtEnabled === true
@@ -124,16 +115,6 @@ async function loadFeed({ query = activeQuery.value, silent = false } = {}) {
   }
 }
 
-async function checkMovieLibrary(query: string, signal: AbortSignal): Promise<RadarLibraryMatchesResponse | null> {
-  try {
-    const params = new URLSearchParams({ q: query })
-    const response = await fetch(`/api/radar/library-matches?${params}`, { signal })
-    return response.ok ? await response.json() : null
-  } catch {
-    return null
-  }
-}
-
 async function submitSearch(event: SubmitEvent) {
   const query = searchInput.value.trim()
   if (!query) {
@@ -147,10 +128,8 @@ async function submitSearch(event: SubmitEvent) {
   searchWarningTrigger = null
   searchCheckFailed.value = false
   const trigger = event.submitter || document.activeElement
-  const feed = loadFeed({ query })
-  const signal = requestController?.signal
-  if (!signal) return
-  const [, library] = await Promise.all([feed, checkMovieLibrary(query, signal)])
+  const { signal, result } = requests.checkLibrary(query)
+  const [, library] = await Promise.all([loadFeed({ query }), result])
   if (signal.aborted) return
 
   searchCheckFailed.value = !library
@@ -165,6 +144,7 @@ async function submitSearch(event: SubmitEvent) {
 }
 
 async function showRecommended() {
+  requests.cancelLibraryCheck()
   searchInput.value = ''
   activeQuery.value = ''
   selectedItem.value = null
@@ -537,7 +517,7 @@ onActivated(() => {
   clockTimer = window.setInterval(() => {
     clock.value = new Date()
   }, 30_000)
-  if (!requestController) {
+  if (!requests.feedStarted) {
     void loadFeed().then(() => {
       if (isRecommended.value) void focusLandingStart()
     })
@@ -567,7 +547,7 @@ function pauseRadar() {
 onDeactivated(pauseRadar)
 onBeforeUnmount(() => {
   pauseRadar()
-  requestController?.abort()
+  requests.cancelAll()
 })
 
 watch([addingToTransmission, playingMatchId], onDialogFocus, { flush: 'post' })
