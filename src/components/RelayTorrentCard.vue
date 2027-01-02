@@ -10,7 +10,11 @@ const props = defineProps<{
   snapshotAtMs: number
 }>()
 
-const emit = defineEmits<{ 'toggle-file': [fileIndex: number]; promote: []; remove: [] }>()
+const emit = defineEmits<{
+  'toggle-file': [fileIndex: number]
+  promote: [trigger: EventTarget | null]
+  remove: [trigger: EventTarget | null]
+}>()
 const selectedCount = computed(() => props.selectedFileIndexes?.size ?? 0)
 
 function isFileSelected(fileIndex: number) {
@@ -72,6 +76,7 @@ function fileStateLabel(file: RelayFile) {
     class="torrent-card reel-panel"
     :class="[`state-${torrent.promotionState}`, { 'compact-promoted': torrent.promotionState === 'promoted', 'reel-cleared': torrent.removalClearance?.eligible }]"
     data-relay-card
+    :data-relay-hash="torrent.hashString"
     tabindex="0"
   >
     <div class="torrent-header">
@@ -139,7 +144,7 @@ function fileStateLabel(file: RelayFile) {
           data-relay-action
           type="button"
           :disabled="!selectedCount"
-          @click="emit('promote')"
+          @click="emit('promote', $event.currentTarget)"
         >
           Promote selected
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
@@ -151,7 +156,7 @@ function fileStateLabel(file: RelayFile) {
           :data-remove-torrent="torrent.hashString"
           :disabled="!torrent.hashString"
           type="button"
-          @click="emit('remove')"
+          @click="emit('remove', $event.currentTarget)"
         >
           Remove
           <span aria-hidden="true">×</span>

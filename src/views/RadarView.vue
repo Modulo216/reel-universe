@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import type { ApiError, RadarFeedResponse, RadarHandoffResponse, RadarLibraryMatchesResponse, RadarRelease } from '../../shared/api.ts'
 import tmdbLogo from '../../assets/tmdb-logo.svg'
 import PlaybackDestinationPicker from '../components/PlaybackDestinationPicker.vue'
@@ -12,13 +12,14 @@ import RefreshButton from '../components/RefreshButton.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
 import { requestPlexPlayback } from '../plex-playback.ts'
 import type { PlaybackDestination, Toast, ToastTone } from '../ui-types.ts'
-import { arrowDirections, headerNavigationSelector, moveHeaderFocus } from '../view-navigation.ts'
+import { arrowDirections, canFocus, handleDialogTab, headerNavigationSelector, keepFocusInDialog, moveHeaderFocus } from '../view-navigation.ts'
 import type { Direction, ViewName } from '../view-navigation.ts'
 
 const emit = defineEmits<{ navigate: [view: ViewName] }>()
 
 const AUTO_REFRESH_MS = 5 * 60 * 1000
 
+const radarRoot = ref<HTMLElement | null>(null)
 const items = ref<RadarRelease[]>([])
 const posterArtEnabled = ref(false)
 const searchInput = ref('')
@@ -40,6 +41,8 @@ const destinationChoice = ref<PlaybackDestination | null>(null)
 const toast = ref<Toast | null>(null)
 
 let destinationTrigger: HTMLElement | null = null
+let detailsTrigger: HTMLElement | null = null
+let searchWarningTrigger: HTMLElement | null = null
 let requestController: AbortController | undefined
 let refreshTimer: number | undefined
 let clockTimer: number | undefined
@@ -131,7 +134,7 @@ async function checkMovieLibrary(query: string, signal: AbortSignal): Promise<Ra
   }
 }
 
-async function submitSearch() {
+async function submitSearch(event: SubmitEvent) {
   const query = searchInput.value.trim()
   if (!query) {
     await showRecommended()
@@ -141,7 +144,9 @@ async function submitSearch() {
   selectedItem.value = null
   libraryMatches.value = []
   searchWarning.value = null
+  searchWarningTrigger = null
   searchCheckFailed.value = false
+  const trigger = event.submitter || document.activeElement
   const feed = loadFeed({ query })
   const signal = requestController?.signal
   if (!signal) return
@@ -150,6 +155,7 @@ async function submitSearch() {
 
   searchCheckFailed.value = !library
   if (library?.matches?.length) {
+    searchWarningTrigger = trigger instanceof HTMLElement ? trigger : null
     searchWarning.value = library
     await nextTick()
     visibleElement('[data-search-warning-close]')?.focus({ preventScroll: true })
@@ -164,6 +170,7 @@ async function showRecommended() {
   selectedItem.value = null
   libraryMatches.value = []
   searchWarning.value = null
+  searchWarningTrigger = null
   searchCheckFailed.value = false
   await loadFeed({ query: '' })
   if (isRecommended.value) await focusFeedStart()
@@ -208,31 +215,50 @@ function showToast(message: string, tone: ToastTone = 'success', duration = 7000
   }
 }
 
-function openDetails(item: RadarRelease) {
+function openDetails(item: RadarRelease, trigger: EventTarget | null) {
+  detailsTrigger = trigger instanceof HTMLElement ? trigger : null
   libraryMatches.value = []
   selectedItem.value = item
   nextTick(() => visibleElement('.detail-close')?.focus())
 }
 
 function closeDetails() {
+  const trigger = detailsTrigger
+  const itemId = selectedItem.value?.id
+  detailsTrigger = null
   libraryMatches.value = []
   selectedItem.value = null
-  nextTick(() => visibleElement(`[data-item-id="${CSS.escape(selectedItemId.value || '')}"]`)?.focus())
+  nextTick(() => {
+    const card = itemId ? visibleElement(`[data-item-id="${CSS.escape(itemId)}"]`) : null
+    focusElement(canFocus(trigger) ? trigger : card || visibleElement('.release-card:not(.skeleton-card)') || visibleElement('.search-button'))
+  })
 }
 
-async function closeModal() {
-  if (!searchWarning.value) {
-    closeDetails()
-    return
-  }
+async function closeSearchWarning(continueToResults = false) {
+  const trigger = searchWarningTrigger
+  searchWarningTrigger = null
   searchWarning.value = null
   if (selectedItem.value) {
     await nextTick()
-    const target = visibleElement('[data-library-cancel]') || visibleElement('.detail-close')
-    target?.focus()
-  } else {
+    focusElement(visibleElement('[data-library-cancel]') || visibleElement('.detail-close'))
+  } else if (continueToResults) {
     await focusFeedStart()
+  } else {
+    await nextTick()
+    focusElement(canFocus(trigger) ? trigger : visibleElement('.search-button'))
   }
+}
+
+async function closeLibraryWarning() {
+  libraryMatches.value = []
+  await nextTick()
+  focusElement(visibleElement('.transmission-handoff .transmission-button:not(:disabled)') || visibleElement('.detail-close'))
+}
+
+function closeModal() {
+  if (searchWarning.value) void closeSearchWarning()
+  else if (libraryMatches.value.length) void closeLibraryWarning()
+  else closeDetails()
 }
 
 async function playSearchMatch(id: string, filename: string, target: EventTarget | null) {
@@ -252,7 +278,7 @@ async function playSearchMatch(id: string, filename: string, target: EventTarget
       }
       return
     }
-    if (searchWarning.value === warning) await closeModal()
+    if (searchWarning.value === warning) await closeSearchWarning(true)
     showToast(filename, 'success', 7000, 'Sent to Plex')
   } catch (playbackError) {
     showToast(playbackError instanceof Error ? playbackError.message : String(playbackError), 'error', 7000, 'Playback failed')
@@ -268,22 +294,15 @@ async function playSearchMatch(id: string, filename: string, target: EventTarget
 async function cancelDestination() {
   destinationChoice.value = null
   await nextTick()
-  focusElement(destinationTrigger)
+  focusElement(canFocus(destinationTrigger) ? destinationTrigger : visibleElement('[data-search-warning-close]'))
   destinationTrigger = null
 }
 
 async function finishDestination(title: string, message: string) {
   destinationChoice.value = null
   destinationTrigger = null
-  await closeModal()
+  await closeSearchWarning(true)
   showToast(message, 'success', 7000, title)
-}
-
-const selectedItemId = ref('')
-
-function rememberAndOpen(item: RadarRelease) {
-  selectedItemId.value = item.id
-  openDetails(item)
 }
 
 async function addToTransmission(allowLibraryDuplicate = false) {
@@ -358,6 +377,16 @@ function visibleElement(selector: string) {
   if (!element) return null
   const rect = element.getBoundingClientRect()
   return rect.width > 0 && rect.height > 0 ? element : null
+}
+
+function activeDialog() {
+  if (!radarActive) return null
+  const selector = destinationChoice.value ? '.destination-dialog' : '.modal-backdrop .detail-modal'
+  return radarRoot.value?.querySelector<HTMLElement>(selector) || null
+}
+
+function onDialogFocus() {
+  keepFocusInDialog(activeDialog())
 }
 
 function cardColumns() {
@@ -467,11 +496,7 @@ function onKeyDown(event: KeyboardEvent) {
   if (destinationChoice.value) return
   const code = event.keyCode || event.which
 
-  if (searchWarning.value && event.key === 'Tab') {
-    event.preventDefault()
-    moveSearchWarningFocus(event.shiftKey ? -1 : 1)
-    return
-  }
+  if (handleDialogTab(event, activeDialog())) return
 
   const isWebOsBack = code === 461
   if (isWebOsBack || event.key === 'Escape') {
@@ -506,6 +531,7 @@ onMounted(() => {
 onActivated(() => {
   radarActive = true
   window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('focusin', onDialogFocus)
   document.addEventListener('visibilitychange', onVisibilityChange)
   clock.value = new Date()
   clockTimer = window.setInterval(() => {
@@ -527,8 +553,10 @@ function pauseRadar() {
   window.clearTimeout(toastTimer)
   window.clearInterval(clockTimer)
   window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('focusin', onDialogFocus)
   document.removeEventListener('visibilitychange', onVisibilityChange)
   selectedItem.value = null
+  detailsTrigger = null
   libraryMatches.value = []
   destinationChoice.value = null
   destinationTrigger = null
@@ -541,10 +569,12 @@ onBeforeUnmount(() => {
   pauseRadar()
   requestController?.abort()
 })
+
+watch([addingToTransmission, playingMatchId], onDialogFocus, { flush: 'post' })
 </script>
 
 <template>
-  <main class="radar-view app-shell">
+  <main ref="radarRoot" class="radar-view app-shell">
     <div class="ambient ambient-one"></div>
     <div class="ambient ambient-two"></div>
 
@@ -676,7 +706,7 @@ onBeforeUnmount(() => {
           :item="item"
           :index="index"
           :show-poster="!isRecommended"
-          @open="rememberAndOpen(item)"
+          @open="openDetails(item, $event)"
         />
       </div>
     </section>
@@ -690,8 +720,8 @@ onBeforeUnmount(() => {
         :playing-match-id="playingMatchId"
         :adding="addingToTransmission"
         @play="playSearchMatch"
-        @continue="closeModal"
-        @cancel="closeDetails"
+        @continue="closeSearchWarning(true)"
+        @cancel="closeLibraryWarning"
         @add-anyway="addToTransmission(true)"
       />
       <RadarReleaseDetailsDialog

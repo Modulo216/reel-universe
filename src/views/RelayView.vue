@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type {
   ApiError,
   RelayDownload,
@@ -20,11 +20,12 @@ import RelayTorrentCard from '../components/RelayTorrentCard.vue'
 import ViewSwitcher from '../components/ViewSwitcher.vue'
 import { needsFastDownloadRefresh } from '../relay-downloads.ts'
 import type { Toast } from '../ui-types.ts'
-import { arrowDirections, headerNavigationSelector, moveHeaderFocus } from '../view-navigation.ts'
+import { arrowDirections, canFocus, handleDialogTab, headerNavigationSelector, keepFocusInDialog, moveHeaderFocus } from '../view-navigation.ts'
 import type { Direction, ViewName } from '../view-navigation.ts'
 
 const emit = defineEmits<{ navigate: [view: ViewName] }>()
 
+const relayRoot = ref<HTMLElement | null>(null)
 const status = ref<RelayStatusResponse | null>(null)
 const torrents = ref<RelayTorrent[]>([])
 const downloads = ref<RelayDownload[]>([])
@@ -52,6 +53,7 @@ let clockTimer: number | undefined
 let toastTimer: number | undefined
 let completedRequest: Promise<void> | null = null
 let downloadsRequest: Promise<void> | null = null
+let torrentDialogTrigger: HTMLElement | null = null
 
 const FAST_REFRESH_MS = 10_000
 const IDLE_REFRESH_MS = 60_000
@@ -215,6 +217,7 @@ async function changeDownload(command: RelayDownloadAction) {
   if (pendingDownloadAction.value || !csrfToken) return
   const { hashString, action } = command
   const startingFocus = document.activeElement
+  const dialog = action === 'cancel' ? activeDialog() : null
   pendingDownloadAction.value = command
   try {
     await fetchJson('/api/relay/downloads/action', {
@@ -238,7 +241,8 @@ async function changeDownload(command: RelayDownloadAction) {
         if (action === 'cancel') cancelDownload.value = null
         pendingDownloadAction.value = null
         await nextTick()
-        if (document.activeElement === document.body || document.activeElement === startingFocus) {
+        const current = document.activeElement
+        if (current === document.body || current === startingFocus || dialog?.contains(current)) {
           focusDownloadControls(hashString, action === 'cancel' ? 'cancel' : 'toggle')
         }
       }
@@ -254,18 +258,21 @@ function toggleSelection(hashString: string | undefined, fileIndex: number) {
   selections.set(hashString, current)
 }
 
-function openConfirmation(torrent: RelayTorrent) {
+function openConfirmation(torrent: RelayTorrent, trigger: EventTarget | null) {
   const { hashString, name } = torrent
   if (!hashString) return
   const fileIndexes = [...(selections.get(hashString) || [])]
   if (!fileIndexes.length) return
+  torrentDialogTrigger = trigger instanceof HTMLElement ? trigger : null
   confirmTorrent.value = { hashString, fileIndexes, name }
   nextTick(() => focusElement(document.querySelector<HTMLElement>('[data-modal-action="cancel"]')))
 }
 
 function closeConfirmation() {
+  if (!confirmTorrent.value) return
+  const { hashString } = confirmTorrent.value
   confirmTorrent.value = null
-  nextTick(() => focusElement(document.querySelector<HTMLElement>('[data-relay-action]:not(:disabled)')))
+  restoreTorrentFocus(hashString, '.promote-button')
 }
 
 async function promoteTorrent() {
@@ -282,10 +289,10 @@ async function promoteTorrent() {
       },
       body: JSON.stringify({ hashString: torrent.hashString, fileIndexes: torrent.fileIndexes }),
     })
-    confirmTorrent.value = null
     if (result.failed) showToast(`${result.promoted} promoted, ${result.failed} need attention.`, 'warning')
     else showToast(result.promoted === 1 ? 'Movie linked to the movies folder.' : `${result.promoted} movies linked to the movies folder.`)
     await refreshCompletedAfterCurrent()
+    if (confirmTorrent.value === torrent) closeConfirmation()
   } catch (requestError) {
     showToast(requestError instanceof Error ? requestError.message : String(requestError), 'error')
   } finally {
@@ -293,8 +300,9 @@ async function promoteTorrent() {
   }
 }
 
-function openRemoveConfirmation(torrent: RelayTorrent) {
+function openRemoveConfirmation(torrent: RelayTorrent, trigger: EventTarget | null) {
   if (!torrent.hashString) return
+  torrentDialogTrigger = trigger instanceof HTMLElement ? trigger : null
   removeConfirmTorrent.value = torrent
   nextTick(() => focusElement(document.querySelector<HTMLElement>('[data-remove-modal-action="cancel"]')))
 }
@@ -302,7 +310,19 @@ function openRemoveConfirmation(torrent: RelayTorrent) {
 function closeRemoveConfirmation() {
   const hash = removeConfirmTorrent.value?.hashString
   removeConfirmTorrent.value = null
-  if (hash) nextTick(() => focusElement(document.querySelector<HTMLElement>(`[data-remove-torrent="${CSS.escape(hash)}"]`)))
+  if (hash) restoreTorrentFocus(hash, '.remove-button')
+}
+
+function restoreTorrentFocus(hash: string, control: string) {
+  const trigger = torrentDialogTrigger
+  torrentDialogTrigger = null
+  void nextTick(() => {
+    if (signal.aborted) return
+    const card = relayRoot.value?.querySelector<HTMLElement>(`[data-relay-hash="${CSS.escape(hash)}"]`)
+    const button = card?.querySelector<HTMLElement>(control)
+    focusElement([trigger, button, card, visibleElements('[data-relay-card], [data-download-card]')[0],
+      relayRoot.value?.querySelector<HTMLElement>('[data-view-nav="relay"]')].find(canFocus))
+  })
 }
 
 function removalWarning(torrent: RelayTorrent | null) {
@@ -329,9 +349,9 @@ async function removeTorrentData() {
       body: JSON.stringify({ hashString: torrent.hashString }),
     })
     const preservedMovies = torrent.promotedCount > 0
-    removeConfirmTorrent.value = null
     selections.delete(torrent.hashString)
     await refreshCompletedAfterCurrent()
+    if (removeConfirmTorrent.value === torrent) closeRemoveConfirmation()
     showToast(
       preservedMovies
         ? 'Torrent and download data removed. Promoted movies remain in Plex.'
@@ -365,6 +385,17 @@ function visibleElements(selector: string) {
   })
 }
 
+function activeDialog() {
+  const titleId = cancelDownload.value ? 'cancel-download-title'
+    : removeConfirmTorrent.value ? 'remove-confirm-title'
+    : confirmTorrent.value ? 'confirm-title' : null
+  return titleId ? relayRoot.value?.querySelector<HTMLElement>(`[aria-labelledby="${titleId}"]`) || null : null
+}
+
+function onDialogFocus() {
+  keepFocusInDialog(activeDialog())
+}
+
 function focusRelayLanding() {
   nextTick(() => {
     window.scrollTo(0, 0)
@@ -378,8 +409,9 @@ function moveRelayFocus(direction: Direction) {
   const refreshButton = document.querySelector<HTMLElement>('[data-refresh-button]')
   const cards = visibleElements('[data-download-card], [data-relay-card]')
   const actions = visibleElements('[data-relay-action]')
-  const modalActions = visibleElements('[data-modal-action]')
-  const modalClose = visibleElements('[data-modal-close]')[0]
+  const dialog = activeDialog()
+  const modalActions = [...(dialog?.querySelectorAll<HTMLElement>('[data-modal-action]') || [])].filter(canFocus)
+  const modalClose = dialog?.querySelector<HTMLElement>('[data-modal-close]')
 
   if (cancelDownload.value) {
     const [checkbox, keep, confirm] = modalActions
@@ -474,15 +506,7 @@ function onKeyDown(event: KeyboardEvent) {
     return
   }
 
-  if (cancelDownload.value && event.key === 'Tab') {
-    event.preventDefault()
-    const controls = visibleElements('[data-cancel-download-modal] [data-modal-action]')
-    if (!controls.length) return
-    const index = controls.findIndex((control) => control === current)
-    const step = event.shiftKey ? -1 : 1
-    focusElement(controls[(index + step + controls.length) % controls.length])
-    return
-  }
+  if (handleDialogTab(event, activeDialog())) return
 
   if (cancelDownload.value && code === 13 && current?.matches('[data-delete-partial-files]')) {
     event.preventDefault()
@@ -512,6 +536,7 @@ function onKeyDown(event: KeyboardEvent) {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('focusin', onDialogFocus)
   refreshRelay()
   focusRelayLanding()
   clockTimer = window.setInterval(() => { nowMs.value = Date.now() }, 1000)
@@ -524,11 +549,14 @@ onBeforeUnmount(() => {
   window.clearTimeout(downloadRefreshTimer)
   window.clearTimeout(toastTimer)
   window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('focusin', onDialogFocus)
 })
+
+watch([pendingDownloadAction, promoting, removing], onDialogFocus, { flush: 'post' })
 </script>
 
 <template>
-  <div class="relay-view app-shell">
+  <div ref="relayRoot" class="relay-view app-shell">
     <div class="ambient ambient-one"></div>
     <div class="ambient ambient-two"></div>
     <div class="grid-glow"></div>
@@ -644,8 +672,8 @@ onBeforeUnmount(() => {
                 :now-ms="nowMs"
                 :snapshot-at-ms="torrentSnapshotAtMs"
                 @toggle-file="toggleSelection(torrent.hashString, $event)"
-                @promote="openConfirmation(torrent)"
-                @remove="openRemoveConfirmation(torrent)"
+                @promote="openConfirmation(torrent, $event)"
+                @remove="openRemoveConfirmation(torrent, $event)"
               />
             </div>
 
@@ -669,7 +697,7 @@ onBeforeUnmount(() => {
 
     <Transition name="modal">
       <div v-if="confirmTorrent" class="modal-backdrop" @click.self="closeConfirmation">
-        <section class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+        <section class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title" tabindex="-1">
           <div class="modal-icon">↗</div>
           <p class="section-kicker">Final check</p>
           <h2 id="confirm-title">Promote selected files?</h2>
@@ -689,7 +717,7 @@ onBeforeUnmount(() => {
 
     <Transition name="modal">
       <div v-if="removeConfirmTorrent" class="modal-backdrop" @click.self="closeRemoveConfirmation">
-        <section class="confirm-modal remove-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="remove-confirm-title">
+        <section class="confirm-modal remove-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="remove-confirm-title" tabindex="-1">
           <button class="modal-icon danger modal-close-button reel-control" data-modal-close type="button" aria-label="Close removal confirmation" @click="closeRemoveConfirmation">×</button>
           <p class="section-kicker danger-kicker">PERMANENT REMOVAL</p>
           <h2 id="remove-confirm-title">Remove torrent and data?</h2>

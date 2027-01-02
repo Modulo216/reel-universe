@@ -8,7 +8,7 @@ defineProps<{
   showPoster: boolean
 }>()
 
-const emit = defineEmits<{ open: [] }>()
+const emit = defineEmits<{ open: [trigger: EventTarget | null] }>()
 </script>
 
 <template>
@@ -22,7 +22,7 @@ const emit = defineEmits<{ open: [] }>()
     ]"
     data-focusable
     type="button"
-    @click="emit('open')"
+    @click="emit('open', $event.currentTarget)"
   >
     <div class="card-glow"></div>
     <div class="release-layout">
